@@ -920,6 +920,7 @@
     "With": "Con",
     "Without": "Sin",
     "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to": "Sin filtros, los recuentos cubren toda la base de datos conservada. Con filtros de tiempo, canal o dirección, los tiempos omitidos usan por defecto",
+    "Unfiltered totals are cached and may be up to five minutes old: exact counts scan the whole packet tables, which is slow on large databases.": "Los totales sin filtros se guardan en caché y pueden tener hasta cinco minutos de antigüedad: los recuentos exactos recorren las tablas de paquetes completas, lo que es lento en bases de datos grandes.",
     "Yes": "Sí",
     "Zoom in": "Acercar",
     "alone leaves": "por sí solo deja",

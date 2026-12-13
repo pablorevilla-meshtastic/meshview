@@ -625,6 +625,50 @@ async def api_stats(request):
     return web.json_response(stats)
 
 
+class TotalsCache:
+    """
+    Unfiltered packet totals, refreshed in the background once they are older than ttl.
+
+    Exact counts scan the whole packet and packet_seen tables, which takes seconds on large
+    MySQL/PostgreSQL databases, and the map dashboard asks for them on every page load.
+    Only the first request waits for a count; later ones get the last value straight away.
+    """
+
+    def __init__(self, ttl_seconds: float):
+        self.ttl_seconds = ttl_seconds
+        self.value = None
+        self.updated = 0.0
+        self.task = None
+
+    async def get(self):
+        if self.value is None:
+            await self._refresh_once()
+        elif time.monotonic() - self.updated > self.ttl_seconds:
+            self._refresh_once()
+        return self.value
+
+    def _refresh_once(self):
+        # One count at a time, however many requests arrive while it runs.
+        if self.task is None or self.task.done():
+            self.task = asyncio.create_task(self._refresh())
+        return self.task
+
+    async def _refresh(self):
+        try:
+            total_packets = await store.get_total_packet_count()
+            total_seen = await store.get_total_packet_seen_count()
+        except Exception:
+            if self.value is None:
+                raise
+            logger.exception("Refreshing packet totals failed; serving the previous ones")
+            return
+        self.value = {"total_packets": total_packets, "total_seen": total_seen}
+        self.updated = time.monotonic()
+
+
+STATS_TOTALS = TotalsCache(ttl_seconds=300)
+
+
 @routes.get("/api/stats/count")
 async def api_stats_count(request):
     """
@@ -674,9 +718,7 @@ async def api_stats_count(request):
     )
 
     if no_filters:
-        total_packets = await store.get_total_packet_count()
-        total_seen = await store.get_total_packet_seen_count()
-        return web.json_response({"total_packets": total_packets, "total_seen": total_seen})
+        return web.json_response(await STATS_TOTALS.get())
 
     # -------- Case 2: Apply filters → compute totals --------
     total_packets = await store.get_total_packet_count(

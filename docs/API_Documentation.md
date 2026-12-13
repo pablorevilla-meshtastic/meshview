@@ -329,6 +329,9 @@ or direction filters, omitted time settings default to `period_type=day&length=1
 `total_seen` counts observation rows for packets matching the packet import-time
 window, not distinct gateways. Channel matching is case-insensitive.
 
+Unfiltered totals are cached and may be up to five minutes old: exact counts scan the
+whole packet tables, which is slow on large databases.
+
 `packet_id` applies only to `total_seen` and overrides its other filters: it counts
 all observations of that database packet ID. It does not narrow `total_packets`.
 In particular, `packet_id` alone leaves `total_packets` as the global packet total.

@@ -912,6 +912,7 @@
     "With": "При",
     "Without": "Без",
     "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to": "Без фильтров подсчитывается вся сохранённая база. При фильтрах времени, канала или направления пропущенные настройки времени принимают значение",
+    "Unfiltered totals are cached and may be up to five minutes old: exact counts scan the whole packet tables, which is slow on large databases.": "Итоги без фильтров кэшируются и могут отставать до пяти минут: точный подсчёт просматривает таблицы пакетов целиком, что медленно на больших базах.",
     "Yes": "Да",
     "Zoom in": "Приблизить",
     "alone leaves": "сам по себе оставляет",

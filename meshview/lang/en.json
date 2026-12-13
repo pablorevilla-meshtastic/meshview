@@ -912,6 +912,7 @@
     "With": "With",
     "Without": "Without",
     "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to": "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to",
+    "Unfiltered totals are cached and may be up to five minutes old: exact counts scan the whole packet tables, which is slow on large databases.": "Unfiltered totals are cached and may be up to five minutes old: exact counts scan the whole packet tables, which is slow on large databases.",
     "Yes": "Yes",
     "Zoom in": "Zoom in",
     "alone leaves": "alone leaves",
