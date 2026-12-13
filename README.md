@@ -458,6 +458,7 @@ password = large4cats
 # Examples:
 #   sqlite+aiosqlite:///packets.db
 #   postgresql+asyncpg://user:pass@host:5432/meshview
+#   mysql+aiomysql://user:pass@host:3306/meshview?charset=utf8mb4
 connection_string = sqlite+aiosqlite:///packets.db
 
 
@@ -504,6 +505,24 @@ Update `config.ini` example:
 ```
 `connection_string = postgresql+asyncpg://meshview:change_me@localhost:5432/meshview`
 ```
+
+## NOTE (MySQL / MariaDB setup)
+If you want to use MySQL 8 or MariaDB 10.6+ instead of SQLite:
+
+Install the server for your OS, then create a user and a utf8mb4 database (node names often
+carry emoji):
+```
+CREATE DATABASE meshview CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'meshview'@'localhost' IDENTIFIED BY 'change_me';
+GRANT ALL PRIVILEGES ON meshview.* TO 'meshview'@'localhost';
+```
+Update `config.ini` example:
+```
+connection_string = mysql+aiomysql://meshview:change_me@localhost:3306/meshview?charset=utf8mb4
+```
+`startdb.py` creates the tables through the Alembic migrations, as with the other databases.
+The built-in backup only handles SQLite files; back up MySQL/MariaDB with `mariadb-dump` or
+`mysqldump`, and `vacuum` is ignored (InnoDB reuses freed space by itself).
 
 ## Running Meshview
 

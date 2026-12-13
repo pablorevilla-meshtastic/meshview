@@ -34,7 +34,7 @@ Meshview is a real-time monitoring and diagnostic tool for Meshtastic mesh netwo
 - **Alembic** - Database migrations
 - **Jinja2** - Template engine
 - **Protobuf** - Message serialization (Meshtastic protocol)
-- **SQLite/PostgreSQL** - Database backends (SQLite default, PostgreSQL via asyncpg)
+- **SQLite/PostgreSQL/MySQL** - Database backends (SQLite default, PostgreSQL via asyncpg, MySQL/MariaDB via aiomysql)
 
 ### Key Patterns
 

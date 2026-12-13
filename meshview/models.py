@@ -4,9 +4,12 @@ from sqlalchemy import BigInteger, Date, ForeignKey, Index, desc
 from sqlalchemy.ext.asyncio import AsyncAttrs
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from meshview.db_compat import STRING
+
 
 class Base(AsyncAttrs, DeclarativeBase):
-    pass
+    # MySQL/MariaDB need a VARCHAR length; other databases keep unbounded strings.
+    type_annotation_map = {str: STRING}
 
 
 # Node

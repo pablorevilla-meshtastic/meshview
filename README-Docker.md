@@ -121,7 +121,8 @@ connection_string = sqlite+aiosqlite:////var/lib/meshview/packets.db
 
 The four slashes after `sqlite+aiosqlite:` specify an absolute Linux path. PostgreSQL
 is also supported with a connection string such as
-`postgresql+asyncpg://user:pass@host:5432/meshview`.
+`postgresql+asyncpg://user:pass@host:5432/meshview`, and MySQL/MariaDB with
+`mysql+aiomysql://user:pass@host:3306/meshview?charset=utf8mb4`.
 
 After configuration changes, restart the application with `docker restart meshview`, or
 `docker compose restart meshview` for a Compose installation.

@@ -18,13 +18,16 @@ down_revision: str | None = "d4d7b0c2e1a4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+# MySQL/MariaDB need a VARCHAR length; other databases keep unbounded strings.
+STRING = sa.String().with_variant(sa.String(255), "mysql", "mariadb")
+
 
 def upgrade() -> None:
     op.create_table(
         "node_public_key",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
         sa.Column("node_id", sa.BigInteger(), nullable=False),
-        sa.Column("public_key", sa.String(), nullable=False),
+        sa.Column("public_key", STRING, nullable=False),
         sa.Column("first_seen_us", sa.BigInteger(), nullable=True),
         sa.Column("last_seen_us", sa.BigInteger(), nullable=True),
     )
