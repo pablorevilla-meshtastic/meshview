@@ -25,7 +25,16 @@ from markupsafe import Markup
 
 from meshtastic.protobuf.mesh_pb2 import Routing
 from meshtastic.protobuf.portnums_pb2 import PortNum
-from meshview import config, database, decode_payload, migrations, models, store, traceroute
+from meshview import (
+    config,
+    database,
+    decode_payload,
+    migrations,
+    models,
+    store,
+    theme,
+    traceroute,
+)
 from meshview.__version__ import (
     __version_string__,
 )
@@ -76,6 +85,7 @@ env.globals.update(
     ui_language="en",
     tr=lambda source: source,
     map_tiles=config.map_tiles({}),
+    theme_css="",
 )
 
 with open(os.path.join(os.path.dirname(__file__), '1x1.png'), 'rb') as png:
@@ -308,6 +318,12 @@ async def serve_page(request):
         raise web.HTTPNotFound(text=f"Page '{page}' not found")
 
     content = html_file.read_text(encoding="utf-8")
+    # The standalone pages carry the stock palette; give them the site's colours too.
+    theme_css = env.globals.get("theme_css")
+    if theme_css and "</head>" in content:
+        content = content.replace(
+            "</head>", f'<style id="site-theme">\n{theme_css}\n</style>\n</head>', 1
+        )
     return web.Response(text=content, content_type="text/html")
 
 
@@ -594,6 +610,7 @@ async def run_server():
         # The site message is the installation's tagline: page description and footer.
         site_description=CONFIG.get("site", {}).get("message", "").strip(),
         map_tiles=config.map_tiles(CONFIG.get("site", {})),
+        theme_css=theme.theme_css(CONFIG.get("theme", {}), CONFIG.get("theme_dark", {})),
     )
 
     app = web.Application(middlewares=[compress_responses])
