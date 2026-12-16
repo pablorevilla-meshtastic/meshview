@@ -61,7 +61,10 @@ def frontend_environments(base: Environment, templates: pathlib.Path) -> dict[st
     return frontends
 
 
-env = Environment(loader=PackageLoader("meshview"), autoescape=select_autoescape())
+env = Environment(
+    loader=ChoiceLoader([PackageLoader("meshview", "templates/modern"), PackageLoader("meshview")]),
+    autoescape=select_autoescape(),
+)
 FRONTENDS = frontend_environments(env, pathlib.Path(__file__).resolve().parent / "templates")
 SITE_FRONTEND = config.site_frontend(CONFIG.get("site", {}), FRONTENDS)
 
@@ -273,7 +276,12 @@ def render_page(request: web.Request, template_name: str) -> web.Response:
     kiosk = template_name == "map.html" and request.query.get("kiosk") == "1"
     frontend = "modern" if kiosk else SITE_FRONTEND
     template = FRONTENDS[frontend].get_template(template_name)
-    return web.Response(text=template.render(), content_type="text/html")
+    return web.Response(
+        text=template.render(
+            site=CONFIG.get("site", {}), text_frontend=frontend == "text", page_path=request.path
+        ),
+        content_type="text/html",
+    )
 
 
 @routes.get("/")

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ ui_language }}" data-bs-theme="{% block theme %}dark{% endblock %}">
+<html lang="{{ ui_language }}" data-bs-theme="{% block theme %}dark{% endblock %}"{% if text_frontend %} data-frontend="text"{% endif %}>
 <head>
     <title>Meshview</title>
     <meta charset="utf-8">
@@ -13,23 +13,7 @@
     <script>
         window.meshTranslations = {{ ui_translations|tojson }};
         window.meshLanguage = {{ ui_language|tojson }};
-        // Only the nodes a page needs, by node_id, instead of the whole node list (megabytes
-        // on a big mesh). Ids go in batches of 500, the API's limit for one URL.
-        window.meshFetchNodes = async (ids, fields) => {
-            const unique = [...new Set(ids.map(Number))]
-                .filter(id => Number.isSafeInteger(id) && id > 1 && id !== 4294967295);
-            const batches = [];
-            for (let i = 0; i < unique.length; i += 500) batches.push(unique.slice(i, i + 500));
-            const lists = await Promise.all(batches.map(async batch => {
-                const url = new URL("/api/nodes", location.origin);
-                url.searchParams.set("ids", batch.join(","));
-                if (fields) url.searchParams.set("fields", fields);
-                const res = await fetch(url);
-                if (!res.ok) throw new Error(`/api/nodes returned ${res.status}`);
-                return (await res.json()).nodes || [];
-            }));
-            return lists.flat();
-        };
+        {% include "node-fetch-script.html" %}
         {% include "map-tiles.html" %}
     </script>
     <script src="/static/i18n.js"></script>
@@ -77,6 +61,7 @@
 
     </style>
 
+    {% include "data-layout-styles.html" %}
     {% block css %}{% endblock %}
     <style>
 /* Shared dashboard chrome and map explorer. */
@@ -164,7 +149,6 @@ input[type="checkbox"],input[type="radio"] { accent-color:var(--mesh-primary); }
 .mesh-nav-section { display:none; }
 /* Short pages (an empty search, a missing node) keep the footer at the bottom of the window. */
 body { min-height:100dvh; display:flex; flex-direction:column; }
-.mesh-content { flex:1 0 auto; width:100%; max-width:1600px; margin:0 auto; padding:16px 28px; box-sizing:border-box; }
 .mesh-announcement { background:var(--mesh-soft); border-bottom:1px solid var(--mesh-border); color:var(--mesh-text); font-size:14px; }
 .mesh-announcement[hidden] { display:none; }
 .mesh-announcement-inner { display:flex; align-items:center; gap:10px; max-width:1600px; margin:auto; padding:8px 12px 8px 28px; }
@@ -186,12 +170,6 @@ body { min-height:100dvh; display:flex; flex-direction:column; }
 .mesh-page-heading p { color:var(--mesh-muted); font-size:14px; margin:0; }
 .mesh-page-heading.is-compact { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 16px; min-height:40px; margin-bottom:12px; }
 .mesh-page-heading.is-compact h1 { font-size:22px; line-height:1.2; margin:0; }
-.mesh-secondary-button { border:1px solid var(--mesh-border); background:var(--mesh-surface); color:var(--mesh-text); padding:9px 14px; border-radius:6px; text-decoration:none; font-size:13px; }
-.mesh-secondary-button:hover { background:var(--mesh-soft); }
-/* Shared loading spinner: .is-loading on placeholder text, aria-busy="true" on status chips. */
-@keyframes mesh-spin { to { transform:rotate(360deg); } }
-:is(.is-loading,[aria-busy="true"])::before { content:""; display:inline-block; flex-shrink:0; width:.95em; height:.95em; margin-right:.5em; vertical-align:-.15em; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; opacity:.8; animation:mesh-spin .8s linear infinite; }
-@media(prefers-reduced-motion:reduce) { :is(.is-loading,[aria-busy="true"])::before { animation-duration:2.4s; } }
 /* Live feed status: green live, grey paused, amber stale, red offline. */
 .live-status { display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--mesh-muted); }
 .live-status::before { content:""; width:8px; height:8px; border-radius:50%; background:#198754; }
@@ -207,57 +185,6 @@ body { min-height:100dvh; display:flex; flex-direction:column; }
 .packet-toggle .ti { transition:transform .15s ease; }
 .packet-toggle[aria-expanded="true"] .ti { transform:rotate(90deg); }
 .packet-toggle:focus-visible { outline:2px solid var(--mesh-primary); outline-offset:1px; }
-/* Tables marked .card-table switch to cards (.is-cards, set below) under the viewport width in
-   their data-cards-below attribute, 700px by default. Cards flow in a grid: one column on
-   phones, two or three at medium widths. */
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards { display:block; min-width:0; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tbody { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr)); gap:10px; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tbody tr { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 12px; padding:12px 14px; background:var(--mesh-surface); border:1px solid var(--mesh-border); border-radius:9px; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tbody td { display:block; height:auto; min-width:0; padding:0; border:0; background:none; overflow-wrap:anywhere; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tbody td[colspan] { grid-column:1 / -1; }
-:is(.mesh-data-page,.mesh-dashboard) .data-table-wrap:has(> .card-table.is-cards) { border:0; background:none; overflow:visible; }
-.mesh-traffic-list:has(> .card-table.is-cards) { padding:12px; max-height:70vh; }
-/* Packets: port and time / sender → recipient / channel or size and packet ID. */
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tr:is(.packet-row,.mesh-traffic-row) { grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto; grid-template-areas:"port port time" "from to to" "meta meta id"; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards .c-port { grid-area:port; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards .c-time { grid-area:time; text-align:right; white-space:nowrap; font-size:12px; color:var(--mesh-muted); }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards .c-from { grid-area:from; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards .c-to { grid-area:to; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards .c-to::before { content:" → "; color:var(--mesh-muted); }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards :is(.c-channel,.c-size) { grid-area:meta; font-size:12px; color:var(--mesh-muted); }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards .c-id { grid-area:id; text-align:right; white-space:nowrap; font-size:12px; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tr.payload-row { display:none; grid-column:1 / -1; padding:0; overflow:hidden; }
-:is(.mesh-data-page,.mesh-dashboard) .packet-table.card-table.is-cards tr.expanded + .payload-row { display:block; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards .payload-cell { padding:12px 14px; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tr.mesh-traffic-payload { display:block; grid-column:1 / -1; padding:0; overflow:hidden; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tr.mesh-traffic-payload td { padding:12px 14px; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tr[hidden] { display:none; }
-/* An open packet takes the full row and its payload joins the card from below. */
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tr:is(.packet-row.expanded,.mesh-traffic-row:has(+ .mesh-traffic-payload:not([hidden]))) { grid-column:1 / -1; border-bottom-left-radius:0; border-bottom-right-radius:0; }
-:is(.mesh-data-page,.mesh-dashboard) .card-table.is-cards tr:is(.payload-row,.mesh-traffic-payload) { margin-top:-11px; border-top:0; border-top-left-radius:0; border-top-right-radius:0; background:var(--mesh-soft); }
-/* Top nodes: name, short name and average gateways / channel, sent and seen. */
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards tbody tr { grid-template-columns:minmax(0,1fr) auto auto; grid-template-areas:"name short avg" "channel sent seen"; }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards .c-name { grid-area:name; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards .c-short { grid-area:short; font-size:12px; color:var(--mesh-muted); }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards .c-avg { grid-area:avg; justify-self:end; }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards .c-channel { grid-area:channel; font-size:12px; color:var(--mesh-muted); }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards :is(.c-sent,.c-seen) { font-size:13px; white-space:nowrap; text-align:right; }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards .c-sent { grid-area:sent; }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards .c-seen { grid-area:seen; }
-:is(.mesh-data-page,.mesh-dashboard) .top-table.is-cards :is(.c-sent,.c-seen)::before { content:attr(data-label) " "; color:var(--mesh-muted); }
-/* Four columns while every card fits on its lines, then two; all cards share one height. */
-.mesh-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-rows:1fr; gap:12px; margin-bottom:12px; }
-@media(max-width:1199px) { .mesh-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-.mesh-metric { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:14px; row-gap:1px; align-items:center; align-content:start; padding:14px 18px; background:var(--mesh-surface); border:1px solid var(--mesh-border); border-radius:9px; box-shadow:0 2px 4px var(--mesh-text)04; }
-.mesh-metric > :not(.mesh-metric-icon) { grid-column:2; min-width:0; }
-.mesh-metric-icon { grid-row:1 / span 3; display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:10px; background:var(--mesh-soft); color:var(--mesh-primary); font-size:20px; }
-.mesh-metric-icon .ti { width:22px; height:22px; vertical-align:0; }
-.mesh-metric>span:not(.mesh-metric-icon) { font-size:12px; font-weight:500; color:var(--mesh-muted); }
-.mesh-metric strong { font-size:24px; line-height:1.25; font-weight:650; color:var(--mesh-primary); font-variant-numeric:tabular-nums; }
-.mesh-metric:nth-child(2) strong { color:var(--mesh-primary); }
-.mesh-metric:nth-child(3) strong { color:var(--mesh-primary); }
-.mesh-metric small { font-size:11px; color:var(--mesh-muted); }
 .mesh-explorer { display:grid; grid-template-columns:290px minmax(0,1fr); gap:12px; }
 .mesh-node-panel,.mesh-map-panel { background:var(--mesh-surface); border:1px solid var(--mesh-border); border-radius:9px; overflow:hidden; min-width:0; }
 .mesh-panel-title { display:flex; justify-content:space-between; align-items:center; padding:16px 18px; border-bottom:1px solid var(--mesh-border); gap:8px; min-height:64px; }
@@ -313,12 +240,16 @@ body { min-height:100dvh; display:flex; flex-direction:column; }
     #site-menu .mesh-nav-items a:focus-visible { outline:2px solid var(--mesh-primary); outline-offset:-2px; }
     #site-menu .mesh-nav-external { color:var(--mesh-muted); opacity:1; }
 }
-@media(max-width:700px) { .mesh-content { padding:16px 14px; } .mesh-page-heading { align-items:flex-start; } .mesh-page-heading h1 { font-size:24px; } .mesh-secondary-button { white-space:nowrap; font-size:11px; padding:8px; } .mesh-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .mesh-metric { padding:12px 14px; column-gap:8px; } .mesh-metric > :not(.mesh-metric-icon) { grid-column:1 / -1; } .mesh-metric > span:not(.mesh-metric-icon) { grid-column:2; grid-row:1; } .mesh-metric-icon { grid-row:1; width:24px; height:24px; border-radius:6px; } .mesh-metric-icon .ti { width:15px; height:15px; } .mesh-metric strong { font-size:22px; } .mesh-explorer { display:flex; flex-direction:column-reverse; gap:16px; } .mesh-map-panel #map-wrapper { height:440px; } .mesh-node-list { max-height:300px; } .mesh-map-panel #unmapped-packets { width:155px; font-size:10px; } .mesh-footer { flex-direction:column; } }
+@media(max-width:700px) { .mesh-page-heading { align-items:flex-start; } .mesh-page-heading h1 { font-size:24px; } .mesh-explorer { display:flex; flex-direction:column-reverse; gap:16px; } .mesh-map-panel #map-wrapper { height:440px; } .mesh-node-list { max-height:300px; } .mesh-map-panel #unmapped-packets { width:155px; font-size:10px; } .mesh-footer { flex-direction:column; } }
     </style>
 {% include "theme-styles.html" %}
+{% if text_frontend %}<link rel="stylesheet" href="/static/text-frontend.css">{% endif %}
 </head>
 
 <body class="{% block body_class %}{% endblock %}">
+{% if text_frontend %}
+{% include "text/header.html" %}
+{% else %}
 <header class="mesh-header">
     <div class="mesh-header-inner">
         <a class="mesh-brand" href="/"><img class="mesh-brand-icon" src="/static/meshview-icon.svg" width="28" height="28" alt=""> <span id="site-header">Meshview</span></a>
@@ -327,6 +258,7 @@ body { min-height:100dvh; display:flex; flex-direction:column; }
         <button class="mesh-theme-toggle" type="button" data-theme-toggle aria-label="{{ tr("Switch to night mode") }}" aria-pressed="false" title="{{ tr("Night mode") }}"><svg class="theme-icon theme-icon--sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg><svg class="theme-icon theme-icon--moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/></svg></button>
     </div>
 </header>
+{% endif %}
 <div id="site-announcement" class="mesh-announcement" role="region" aria-label="{{ tr("Announcement") }}" hidden>
     <div class="mesh-announcement-inner">
         <span class="ti ti-speakerphone" aria-hidden="true"></span>
@@ -649,49 +581,12 @@ function setupSiteMenu(menu, items) {
     layout();
 }
 
-// --- Data tables: sticky header when the table fits, sideways scroll when it does not ---
-function watchTableWidth(wrap) {
-    const update = () => {
-        const table = wrap.querySelector("table");
-        if (table) wrap.classList.toggle("is-wide", table.scrollWidth > wrap.clientWidth + 1);
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(wrap);
-    const table = wrap.querySelector("table");
-    if (table) observer.observe(table);
-    update();
-}
-// Rows with a right-aligned actions block (compact headings, chat toolbar): mark the row
-// .is-wrapped when the actions dropped below its first item, so they align left there.
-function watchHeadingWrap(row, leadSelector = ".data-title", actionsSelector = ".data-actions") {
-    const lead = row.querySelector(leadSelector);
-    const actions = row.querySelector(actionsSelector);
-    if (!lead || !actions) return;
-    const update = () => {
-        row.classList.remove("is-wrapped");
-        row.classList.toggle("is-wrapped", actions.offsetTop > lead.offsetTop + lead.offsetHeight / 2);
-    };
-    new ResizeObserver(update).observe(row);
-    update();
-}
-
-// Card tables: each one switches to cards below its own data-cards-below width.
-function watchCardTable(table) {
-    const query = window.matchMedia(`(max-width:${Number(table.dataset.cardsBelow) || 700}px)`);
-    const apply = () => table.classList.toggle("is-cards", query.matches);
-    query.addEventListener("change", apply);
-    apply();
-}
-document.addEventListener("DOMContentLoaded", () => {
-    document.querySelectorAll("table.card-table").forEach(watchCardTable);
-    document.querySelectorAll(".data-heading.is-compact").forEach(heading => watchHeadingWrap(heading));
-    document.querySelectorAll(".chat-toolbar").forEach(toolbar => watchHeadingWrap(toolbar, ".chat-channel-control", ".chat-actions"));
-    document.querySelectorAll(".data-table-wrap").forEach(watchTableWidth);
-});
+{% include "data-layout-script.html" %}
 
 // --- Header: hide while scrolling down, show again when scrolling up ---
 (() => {
     const header = document.querySelector(".mesh-header");
+    if (!header) return;
     const root = document.documentElement;
     let lastY = window.scrollY;
     const setHidden = hidden => {
@@ -724,6 +619,7 @@ document.addEventListener("DOMContentLoaded", () => {
 // --- Mobile menu panel ---
 (() => {
     const toggle = document.querySelector(".mesh-menu-toggle");
+    if (!toggle) return;
     const menu = document.getElementById("site-menu");
     const icon = toggle.querySelector(".ti");
     const setOpen = open => {

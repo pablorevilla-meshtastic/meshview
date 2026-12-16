@@ -1,12 +1,13 @@
 /* Apply before paint; one preference shared by every Meshview page. */
 (() => {
     const root = document.documentElement;
+    const fixedTheme = root.dataset.fixedTheme;
     const key = 'meshview-theme';
     const system = matchMedia('(prefers-color-scheme: dark)');
     let preference = null;
     try { preference = localStorage.getItem(key); } catch {}
     if (!['light','dark'].includes(preference)) preference = null;
-    root.dataset.bsTheme = preference || (system.matches ? 'dark' : 'light');
+    root.dataset.bsTheme = fixedTheme || preference || (system.matches ? 'dark' : 'light');
 
     const colors = () => {
         const style = getComputedStyle(root);
@@ -54,6 +55,8 @@
         }
         return chart;
     };
+    if (fixedTheme) return;
+
     function updateButton() {
         document.querySelectorAll('[data-theme-toggle]').forEach(button => {
             const dark = root.dataset.bsTheme === 'dark';

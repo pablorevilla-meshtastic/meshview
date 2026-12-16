@@ -16,7 +16,7 @@ def test_site_frontend(site, expected):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("frontend", ["modern", "classic"])
+@pytest.mark.parametrize("frontend", ["modern", "classic", "text"])
 async def test_configured_frontend(aiohttp_client, monkeypatch, frontend):
     monkeypatch.setattr(meshview_web, "SITE_FRONTEND", frontend)
     app = web.Application()
@@ -47,7 +47,12 @@ async def test_configured_frontend(aiohttp_client, monkeypatch, frontend):
         assert response.status == 200, path
         assert not response.history
         assert not response.cookies
-        assert ('class="mesh-header"' in await response.text()) == (frontend == "modern")
+        html = await response.text()
+        text_home = frontend == "text" and path == "/"
+        assert ('id="recent-nodes"' in html) == text_home
+        assert ('data-frontend="text"' in html) == (frontend == "text")
+        assert ('class="text-header"' in html) == (frontend == "text")
+        assert ('class="mesh-header"' in html) == (frontend == "modern")
 
     response = await client.get("/map?kiosk=1")
     assert 'class="mesh-header"' in await response.text()
@@ -56,6 +61,28 @@ async def test_configured_frontend(aiohttp_client, monkeypatch, frontend):
         home = await client.get("/")
         classic_map = await client.get("/map")
         assert await home.text() == await classic_map.text()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/stats", "/top"])
+async def test_statistics_share_page_content(aiohttp_client, monkeypatch, path):
+    app = web.Application()
+    app.add_routes(meshview_web.routes)
+    client = await aiohttp_client(app)
+    contents = []
+
+    for frontend in ("modern", "classic"):
+        monkeypatch.setattr(meshview_web, "SITE_FRONTEND", frontend)
+        response = await client.get(path)
+        assert response.status == 200
+        html = await response.text()
+        contents.append(html.split('<main class="mesh-content">', 1)[1].split("</main>", 1)[0])
+        if frontend == "classic":
+            footer = html.split('<footer id="footer"', 1)[1].split("</footer>", 1)[0]
+            assert 'href="https://github.com/pablorevilla-meshtastic/meshview"' in footer
+            assert 'id="site-version"' in footer
+
+    assert contents[0].strip() == contents[1].strip()
 
 
 @pytest.mark.asyncio

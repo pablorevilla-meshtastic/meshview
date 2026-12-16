@@ -4,6 +4,29 @@
 
 The project serves as a real-time monitoring and diagnostic tool for the Meshtastic mesh network. It provides detailed insights into network activity, including message traffic, node positions, and telemetry data.
 
+### Version 4.0.1 — December 2026
+
+Site owners can now choose one of three layouts for all visitors.
+
+- **Modern** (`modern`) keeps the redesigned Meshview 4.0 interface. This is the default if you leave the setting out.
+- **Classic** (`classic`) brings back the familiar Meshview 3.0.9.1 layout.
+- **Text** (`text`) presents network data in a compact, text-first layout.
+
+To switch to Classic, add or update the `frontend` line in the existing `[site]` section of `config.ini`, then restart the web server.
+
+```ini
+[site]
+frontend = classic
+```
+
+Use `frontend = text` for Text or `frontend = modern` to switch back. The fullscreen kiosk map always uses Modern.
+
+**Other improvements**
+
+- Choose among overlapping nodes on the map and configure the map tile provider.
+- View power metrics on node pages and check the live status indicator for feed interruptions.
+- Request smaller batches of node and packet data with the [API](docs/API_Documentation.md). The web server also supports gzip compression for pages and API responses and browser caching for static files.
+
 ### Version 4.0.0 — November 2026
 
 - Interface: redesigned the dashboard, maps, chat, node directory, packet inspector, and reports, with a shared day/night theme and improved mobile layouts.
@@ -15,8 +38,6 @@ The project serves as a real-time monitoring and diagnostic tool for the Meshtas
 - Reliability and privacy: improved handling of malformed packets, unknown protobuf enums, invalid numeric API parameters, and secondary MQTT decryption keys; bounded traceroute rendering; escaped chart and telemetry content; and hardened CSV exports.
 - Meshtastic and API: refreshed the protobuf definitions, included available public keys in shared-contact QR codes, and updated the API documentation and generated browser reference.
 - Contributors: thanks to Nathan ([nullrouten0](https://github.com/nullrouten0)) for packet handling, security, CSV export, API validation, logging, and traceroute improvements ([#176](https://github.com/pablorevilla-meshtastic/meshview/pull/176)–[#182](https://github.com/pablorevilla-meshtastic/meshview/pull/182)), and Mike Benner for shared-contact public-key support ([#185](https://github.com/pablorevilla-meshtastic/meshview/pull/185)) and the Leaflet heatmap compatibility fix ([#188](https://github.com/pablorevilla-meshtastic/meshview/pull/188)).
-
-**Choose a frontend.** Site owners can set `frontend = classic` under `[site]` in `config.ini` to serve the 3.0.9.1 layout to all visitors. Set `frontend = modern` or omit the setting for the default 4.0 dashboard. Restart the web server after changing the setting. The Classic home page shows the map, and both layouts use the same Meshview data and API.
 
 **Upgrading:** Back up your database, update the application and dependencies, then restart both the database writer and web server (or use `mvrun.py`). The writer applies the new altitude-column and packet-index migrations automatically. Reload browser pages to load the updated assets. See [the migration guide](docs/Database-Changes-With-Alembic.md) and [Docker instructions](README-Docker.md) for your installation.
 
@@ -332,7 +353,7 @@ tls_cert =
 # Site Appearance & Behavior
 # -------------------------
 [site]
-# Layout for all visitors. Use modern (4.0) or classic (3.0.9.1).
+# Layout for all visitors. Use modern (4.0), classic (3.0.9.1), or text (compact).
 frontend = modern
 
 # The domain name of your site.

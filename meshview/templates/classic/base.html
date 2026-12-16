@@ -1,5 +1,8 @@
+{% set page_class %}{% block body_class %}{% endblock %}{% endset %}
+{% set data_page = "mesh-data-page" in page_class.split() %}
+{% set stats_page = "mesh-stats-page" in page_class.split() %}
 <!doctype html>
-<html lang="{{ ui_language }}" data-bs-theme="dark">
+<html lang="{{ ui_language }}" data-bs-theme="{% block theme %}dark{% endblock %}"{% if stats_page %} data-fixed-theme="dark"{% endif %}>
 <head>
     <title>Meshview</title>
     <meta charset="utf-8">
@@ -16,9 +19,11 @@
     <script>
         window.meshTranslations = {{ ui_translations|tojson }};
         window.meshLanguage = {{ ui_language|tojson }};
+        {% if data_page %}{% include "node-fetch-script.html" %}{% endif %}
         {% include "map-tiles.html" %}
     </script>
     <script src="/static/i18n.js"></script>
+    {% if data_page %}<script src="/static/theme.js"></script>{% endif %}
 
     {% block head %}{% endblock %}
 
@@ -50,10 +55,24 @@
 
     </style>
 
+    {% if data_page %}
+    <link rel="stylesheet" href="/static/icons.css">
+    {% include "data-layout-styles.html" %}
+    {% endif %}
     {% block css %}{% endblock %}
+    {% if stats_page %}
+    <style>
+        .mesh-stats-page .main-container { max-width:900px; margin-inline:auto; }
+        .mesh-stats-page .stats-chart-grid { grid-template-columns:minmax(0,1fr); gap:20px; --stats-chart-height:400px; }
+        @media(max-width:700px) {
+            .mesh-stats-page .stats-chart-grid { --stats-chart-height:320px; }
+        }
+    </style>
+    {% endif %}
+    {% if data_page %}{% include "theme-styles.html" %}{% endif %}
 </head>
 
-<body>
+<body{% if page_class %} class="{{ page_class }}"{% endif %}>
 <br>
 <div style="text-align:center" id="site-header"></div>
 <div style="text-align:center" id="site-message"></div>
@@ -61,14 +80,19 @@
 
 <br>
 
+{% if data_page %}<main class="mesh-content">{% endif %}
 {% block body %}{% endblock %}
+{% if data_page %}</main>{% endif %}
 
 <br>
-<div style="text-align:center" id="footer" data-translate="footer"></div>
-<div style="text-align:center"><small id="site-version">ver. unknown</small></div>
+<footer id="footer" class="text-center">
+    <a href="https://github.com/pablorevilla-meshtastic/meshview" target="_blank" rel="noopener">{{ tr("Meshview on GitHub") }}</a>
+    <div><small id="site-version">ver. unknown</small></div>
+</footer>
 <br>
 
 <script>
+{% if data_page %}{% include "data-layout-script.html" %}{% endif %}
 // --- Shared Promises ---
 if (!window._siteConfigPromise) {
     window._siteConfigPromise = (async () => {
@@ -120,8 +144,6 @@ function applyTranslations(dict) {
             el.placeholder = value;
         } else if (el.tagName === "INPUT" && el.value) {
             el.value = value;
-        } else if (key === "footer") {
-            el.innerHTML = value;
         } else {
             el.textContent = value;
         }

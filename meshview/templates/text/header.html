@@ -1,0 +1,23 @@
+{% set site = site | default({}) %}
+{% set path = page_path | default("/") %}
+<header class="text-header">
+    {% set title = site.get("title", "").strip() or "Meshview" %}
+    <a class="text-brand" id="site-header" href="/">{{ title }}</a>
+    <nav aria-label="{{ tr("Navigation") }}">
+        {% for flag, href, label in [
+            ("nodes", "/nodelist", tr("Nodes")),
+            ("conversations", "/chat", tr("Chat")),
+            ("everything", "/firehose", tr("Packets")),
+            ("stats", "/stats", tr("Mesh statistics")),
+            ("top", "/top", tr("Top nodes")),
+            ("map", "/map", tr("Network map")),
+            ("graphs", "/nodegraph", tr("Node graph")),
+            ("net", "/net", tr("Net")),
+            ("api", "/api.html", tr("API Documentation"))
+        ] %}
+        {% if (site.get(flag, "true") | string | trim | lower) in ("1", "true", "yes", "on") %}
+        <a href="{{ href }}"{% if path == href or (href == "/map" and path == "/map.html") %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endif %}
+        {% endfor %}
+    </nav>
+</header>

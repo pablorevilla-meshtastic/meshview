@@ -82,7 +82,7 @@ test('failed static catalog request leaves English copy available', async () => 
 
 test('map layer registration translates labels while preserving providers and overlay objects', () => {
     const path = require('node:path');
-    const template = fs.readFileSync(path.join(__dirname, '../meshview/templates/map-view.html'), 'utf8');
+    const template = fs.readFileSync(path.join(__dirname, '../meshview/templates/modern/map-view.html'), 'utf8');
     const registration = template.slice(template.indexOf('var overlayLayers ='), template.indexOf('// Data structures'));
     for (const language of ['en', 'es', 'ru']) {
         const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, `../meshview/lang/${language}.json`))).ui;
@@ -111,7 +111,7 @@ test('map layer registration translates labels while preserving providers and ov
 
 test('fresh map catalog replaces layer labels missing from the startup catalog', async () => {
     const path = require('node:path');
-    const template = fs.readFileSync(path.join(__dirname, '../meshview/templates/map-view.html'), 'utf8');
+    const template = fs.readFileSync(path.join(__dirname, '../meshview/templates/modern/map-view.html'), 'utf8');
     const loader = template.slice(template.indexOf('let mapTranslations = {};'), template.indexOf('var map = L.map'));
     const registration = template.slice(template.indexOf('var overlayLayers ='), template.indexOf('// Data structures'));
     for (const language of ['en', 'es', 'ru']) {

@@ -70,8 +70,9 @@ def test_ui_calls_have_catalog_entries():
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_all_templates_render(language):
     catalog = read_catalog(language)["ui"]
+    templates = ROOT / "meshview" / "templates"
     env = Environment(
-        loader=FileSystemLoader(ROOT / "meshview" / "templates"),
+        loader=FileSystemLoader([templates / "modern", templates]),
         autoescape=select_autoescape(),
     )
     env.globals.update(

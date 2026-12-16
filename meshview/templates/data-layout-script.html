@@ -1,0 +1,39 @@
+// --- Data tables: sticky header when the table fits, sideways scroll when it does not ---
+function watchTableWidth(wrap) {
+    const update = () => {
+        const table = wrap.querySelector("table");
+        if (table) wrap.classList.toggle("is-wide", table.scrollWidth > wrap.clientWidth + 1);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(wrap);
+    const table = wrap.querySelector("table");
+    if (table) observer.observe(table);
+    update();
+}
+// Rows with a right-aligned actions block (compact headings, chat toolbar): mark the row
+// .is-wrapped when the actions dropped below its first item, so they align left there.
+function watchHeadingWrap(row, leadSelector = ".data-title", actionsSelector = ".data-actions") {
+    const lead = row.querySelector(leadSelector);
+    const actions = row.querySelector(actionsSelector);
+    if (!lead || !actions) return;
+    const update = () => {
+        row.classList.remove("is-wrapped");
+        row.classList.toggle("is-wrapped", actions.offsetTop > lead.offsetTop + lead.offsetHeight / 2);
+    };
+    new ResizeObserver(update).observe(row);
+    update();
+}
+
+// Card tables: each one switches to cards below its own data-cards-below width.
+function watchCardTable(table) {
+    const query = window.matchMedia(`(max-width:${Number(table.dataset.cardsBelow) || 700}px)`);
+    const apply = () => table.classList.toggle("is-cards", query.matches);
+    query.addEventListener("change", apply);
+    apply();
+}
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("table.card-table").forEach(watchCardTable);
+    document.querySelectorAll(".data-heading.is-compact").forEach(heading => watchHeadingWrap(heading));
+    document.querySelectorAll(".chat-toolbar").forEach(toolbar => watchHeadingWrap(toolbar, ".chat-channel-control", ".chat-actions"));
+    document.querySelectorAll(".data-table-wrap").forEach(watchTableWidth);
+});

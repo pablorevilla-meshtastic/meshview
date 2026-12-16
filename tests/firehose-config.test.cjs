@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
-const template=fs.readFileSync(path.join(__dirname,'../meshview/templates/firehose.html'),'utf8');
+const template=fs.readFileSync(path.join(__dirname,'../meshview/templates/modern/firehose.html'),'utf8');
 const configure=template.match(/async function configureFirehose\(\)[^]*?\n}/)[0];
 const startup=template.slice(template.lastIndexOf('    await loadTranslationsFirehose();'),template.lastIndexOf('});\n</script>'));
 
