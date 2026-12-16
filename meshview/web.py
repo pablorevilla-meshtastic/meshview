@@ -13,7 +13,14 @@ import pydot
 from aiohttp import web
 from google.protobuf import text_format
 from google.protobuf.message import Message
-from jinja2 import Environment, PackageLoader, Undefined, select_autoescape
+from jinja2 import (
+    ChoiceLoader,
+    Environment,
+    FileSystemLoader,
+    PackageLoader,
+    Undefined,
+    select_autoescape,
+)
 from markupsafe import Markup
 
 from meshtastic.protobuf.mesh_pb2 import Routing
@@ -37,7 +44,29 @@ SEQ_REGEX = re.compile(r"seq \d+")
 SOFTWARE_RELEASE = __version_string__  # Keep for backward compatibility
 CONFIG = config.CONFIG
 
-env = Environment(loader=PackageLoader("meshview"), autoescape=select_autoescape())
+
+def frontend_environments(base: Environment, templates: pathlib.Path) -> dict[str, Environment]:
+    """Discover frontend folders with HTML templates and give them the modern fallback."""
+    frontends = {"modern": base}
+    for folder in templates.iterdir():
+        if (
+            folder.name != "modern"
+            and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", folder.name)
+            and folder.is_dir()
+            and any(template.is_file() for template in folder.glob("*.html"))
+        ):
+            frontends[folder.name] = base.overlay(
+                loader=ChoiceLoader([FileSystemLoader(folder), base.loader])
+            )
+    return frontends
+
+
+env = Environment(
+    loader=ChoiceLoader([PackageLoader("meshview", "templates/modern"), PackageLoader("meshview")]),
+    autoescape=select_autoescape(),
+)
+FRONTENDS = frontend_environments(env, pathlib.Path(__file__).resolve().parent / "templates")
+SITE_FRONTEND = config.site_frontend(CONFIG.get("site", {}), FRONTENDS)
 
 # Start Database
 database.init_database(CONFIG["database"]["connection_string"])
@@ -45,7 +74,12 @@ check_optional_deps()
 
 BASE_DIR = os.path.dirname(__file__)
 LANG_DIR = os.path.join(BASE_DIR, "lang")
-env.globals.update(ui_translations={}, ui_language="en", tr=lambda source: source)
+env.globals.update(
+    ui_translations={},
+    ui_language="en",
+    tr=lambda source: source,
+    map_tiles=config.map_tiles({}),
+)
 
 with open(os.path.join(os.path.dirname(__file__), '1x1.png'), 'rb') as png:
     empty_png = png.read()
@@ -198,6 +232,28 @@ def node_id_to_hex(node_id):
         return f"!{hex(node_id)[2:].zfill(8)}"
 
 
+DOT_LABEL_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+DOT_LABEL_MAX_CHARS = 100
+
+
+def dot_label_text(value):
+    """Return a stored string so that a Graphviz label shows it as plain text.
+
+    Names come from packets on the mesh. pydot quotes a label and escapes any `"` in it,
+    but leaves backslashes alone, and Graphviz reads `\\` followed by `"` as a backslash and
+    then the end of the string. Whatever follows in the name would be parsed as part of the
+    graph. Doubling the backslashes keeps the whole name inside the label.
+
+    Two more things in a name make Graphviz or the browser reject the graph: control
+    characters (Graphviz stops at a NUL, and others are not allowed in the SVG it writes)
+    and length (a quoted string may not exceed 16384 bytes). Control characters become
+    spaces and the text is cut to 100 characters; the firmware allows 39 bytes for a long
+    name.
+    """
+    text = DOT_LABEL_CONTROL_CHARS.sub(" ", str(value))[:DOT_LABEL_MAX_CHARS]
+    return text.replace("\\", "\\\\")
+
+
 def format_timestamp(timestamp):
     """Normalize timestamps to ISO 8601 strings."""
     if isinstance(timestamp, int):
@@ -215,15 +271,25 @@ api.init_api_module(Packet, SEQ_REGEX, LANG_DIR)
 routes = web.RouteTableDef()
 
 
+def render_page(request: web.Request, template_name: str) -> web.Response:
+    """Render the configured frontend for this installation."""
+    kiosk = template_name == "map.html" and request.query.get("kiosk") == "1"
+    frontend = "modern" if kiosk else SITE_FRONTEND
+    template = FRONTENDS[frontend].get_template(template_name)
+    return web.Response(
+        text=template.render(
+            site=CONFIG.get("site", {}), text_frontend=frontend == "text", page_path=request.path
+        ),
+        content_type="text/html",
+    )
+
+
 @routes.get("/")
 @routes.get("/index")
 @routes.get("/index.html")
 async def index(request):
-    """Render the network dashboard as the home page."""
-    return web.Response(
-        text=env.get_template("index.html").render(),
-        content_type="text/html",
-    )
+    """Render the home page for the selected frontend."""
+    return render_page(request, "index.html")
 
 
 # redirect for backwards compatibility
@@ -269,103 +335,63 @@ async def serve_doc(request):
 
 @routes.get("/net")
 async def net(request):
-    return web.Response(
-        text=env.get_template("net.html").render(),
-        content_type="text/html",
-    )
+    return render_page(request, "net.html")
 
 
 @routes.get("/map")
 @routes.get("/map.html")
 async def map(request):
-    template = env.get_template("map.html")
-    return web.Response(text=template.render(), content_type="text/html")
+    return render_page(request, "map.html")
 
 
 @routes.get("/reliability")
 async def reliability(request):
-    template = env.get_template("reliability.html")
-    return web.Response(text=template.render(), content_type="text/html")
+    return render_page(request, "reliability.html")
 
 
 @routes.get("/nodelist")
 async def nodelist(request):
-    template = env.get_template("nodelist.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "nodelist.html")
 
 
 @routes.get("/firehose")
 async def firehose(request):
-    return web.Response(
-        text=env.get_template("firehose.html").render(),
-        content_type="text/html",
-    )
+    return render_page(request, "firehose.html")
 
 
 @routes.get("/chat")
 async def chat(request):
-    template = env.get_template("chat.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "chat.html")
 
 
 @routes.get("/packet/{packet_id}")
 async def new_packet(request):
-    template = env.get_template("packet.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "packet.html")
 
 
 @routes.get("/node/{from_node_id}")
 async def firehose_node(request):
-    template = env.get_template("node.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "node.html")
 
 
 @routes.get("/nodegraph")
 async def nodegraph(request):
-    template = env.get_template("nodegraph.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "nodegraph.html")
 
 
 @routes.get("/top")
 async def top(request):
-    template = env.get_template("top.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "top.html")
 
 
 @routes.get("/stats")
 async def stats(request):
-    template = env.get_template("stats.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "stats.html")
 
 
 @routes.get("/traceroute/{packet_id}")
 async def traceroute_page(request):
-    template = env.get_template("traceroute.html")
-    return web.Response(
-        text=template.render(),
-        content_type="text/html",
-    )
+    return render_page(request, "traceroute.html")
 
 
 # Keep !!
@@ -450,7 +476,8 @@ async def graph_traceroute(request):
             node_name = node_id_to_hex(node_id)
         else:
             node_name = (
-                f'[{node.short_name}] {node.long_name}\n{node_id_to_hex(node_id)}\n{node.role}'
+                f'[{dot_label_text(node.short_name)}] {dot_label_text(node.long_name)}\n'
+                f'{node_id_to_hex(node_id)}\n{dot_label_text(node.role)}'
             )
         if node_id in node_seen_time:
             ms = (node_seen_time[node_id] - first_time) / 1000
@@ -490,6 +517,64 @@ async def graph_traceroute(request):
 routes.get("/{page}")(serve_page)
 
 
+# Bundled libraries live in folders named after their version (leaflet-1.9.4/), so a
+# path never changes content and browsers may keep it for good.
+VERSIONED_VENDOR_PATH = re.compile(r"^/static/vendor/[^/]+-\d+(?:\.\d+)*/")
+
+
+# Text responses worth compressing; images other than SVG are compressed already.
+COMPRESSIBLE_TYPES = {
+    "application/json",
+    "image/svg+xml",
+    "text/html",
+    "text/markdown",
+    "text/plain",
+}
+# Below this size gzip saves too little to pay for itself.
+COMPRESS_MIN_BYTES = 1024
+
+
+@web.middleware
+async def compress_responses(request, handler):
+    """Gzip API and page responses for browsers that accept it.
+
+    The node list alone is about 200 KB of JSON for a few hundred nodes and shrinks to
+    about a sixth. Files under /static/ are served by aiohttp's file sender instead and
+    are not touched here.
+    """
+    response = await handler(request)
+    if (
+        type(response) is web.Response
+        and not response.prepared
+        and isinstance(response.body, bytes)
+        and len(response.body) >= COMPRESS_MIN_BYTES
+        and response.content_type in COMPRESSIBLE_TYPES
+        and "Content-Encoding" not in response.headers
+    ):
+        # Caches in between must keep the gzipped and plain copies apart.
+        response.headers.add("Vary", "Accept-Encoding")
+        if "gzip" in request.headers.get("Accept-Encoding", "").lower():
+            response.enable_compression(web.ContentCoding.gzip)
+    return response
+
+
+async def set_static_cache_headers(request, response):
+    """Tell browsers how long they may reuse /static/ files.
+
+    Without Cache-Control, browsers guess from Last-Modified and kept serving the
+    previous release's JavaScript after an upgrade. Our own files must be revalidated
+    on every use (aiohttp answers 304 Not Modified while they are unchanged); versioned
+    vendor files are cached for a year.
+    """
+    path = request.path
+    if not path.startswith("/static/") or "Cache-Control" in response.headers:
+        return
+    if VERSIONED_VENDOR_PATH.match(path):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    else:
+        response.headers["Cache-Control"] = "no-cache"
+
+
 async def run_server():
     """Start the aiohttp web server after migrations are complete."""
     # Wait for database migrations to complete before starting web server
@@ -514,9 +599,13 @@ async def run_server():
         ui_translations=ui_translations,
         ui_language=language,
         tr=lambda source: ui_translations.get(source, source),
+        # The site message is the installation's tagline: page description and footer.
+        site_description=CONFIG.get("site", {}).get("message", "").strip(),
+        map_tiles=config.map_tiles(CONFIG.get("site", {})),
     )
 
-    app = web.Application()
+    app = web.Application(middlewares=[compress_responses])
+    app.on_response_prepare.append(set_static_cache_headers)
     app.router.add_static("/static/", pathlib.Path(__file__).parent / "static")
     app.add_routes(api.routes)  # Add API routes
     app.add_routes(routes)  # Add main web routes

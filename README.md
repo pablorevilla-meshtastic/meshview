@@ -4,6 +4,29 @@
 
 The project serves as a real-time monitoring and diagnostic tool for the Meshtastic mesh network. It provides detailed insights into network activity, including message traffic, node positions, and telemetry data.
 
+### Version 4.0.1 — December 2026
+
+Site owners can now choose one of three layouts for all visitors.
+
+- **Modern** (`modern`) keeps the redesigned Meshview 4.0 interface. This is the default if you leave the setting out.
+- **Classic** (`classic`) brings back the familiar Meshview 3.0.9.1 layout.
+- **Text** (`text`) presents network data in a compact, text-first layout.
+
+To switch to Classic, add or update the `frontend` line in the existing `[site]` section of `config.ini`, then restart the web server.
+
+```ini
+[site]
+frontend = classic
+```
+
+Use `frontend = text` for Text or `frontend = modern` to switch back. The fullscreen kiosk map always uses Modern.
+
+**Other improvements**
+
+- Choose among overlapping nodes on the map and configure the map tile provider.
+- View power metrics on node pages and check the live status indicator for feed interruptions.
+- Request smaller batches of node and packet data with the [API](docs/API_Documentation.md). The web server also supports gzip compression for pages and API responses and browser caching for static files.
+
 ### Version 4.0.0 — November 2026
 
 - Interface: redesigned the dashboard, maps, chat, node directory, packet inspector, and reports, with a shared day/night theme and improved mobile layouts.
@@ -202,8 +225,6 @@ Samples of currently running instances:
 | Great Britan | https://my.meshview.world/gb | plus 1.0.0 | 421 | 4/1/2026, 12:12:03 PM |
 | Chicago (USA) | https://meshview.chicagolandmesh.org | 3.0.5 (unknown) | 420 | 4/1/2026, 12:12:41 PM |
 | Georgia (USA) | https://meshview.gamesh.net | 3.0.1 (unknown) | 384 | 4/1/2026, 12:11:45 PM |
-| Brazil | https://my.meshview.world/brazil | plus 1.0.0 | 364 | 4/1/2026, 12:12:01 PM |
-| Mexico | https://my.meshview.world/mexico | plus 1.0.0 | 268 | 4/1/2026, 12:11:59 PM |
 | Northeast Ohio | https://meshview.neomesh.org | 3.0.5 (unknown) | 264 | 4/1/2026, 12:11:52 PM |
 | South Africa | https://my.meshview.world/za | plus 1.0.0 | 263 | 4/1/2026, 12:12:07 PM |
 | Argentina | https://my.meshview.world/argentina | plus 1.0.0 | 258 | 4/1/2026, 12:12:00 PM |
@@ -299,6 +320,12 @@ Edit `config.ini` to match your MQTT and web server settings:
 nano config.ini
 ```
 
+At startup, Meshview logs a warning for unrecognized `[site]` keys, including a
+suggested spelling when a close match exists. For example, `firehose_interal`
+produces a warning suggesting `firehose_interval`. Unknown settings are ignored;
+their values are not logged. Use `chat = False` to hide the Chat link; the old
+`conversations` key is ignored and produces a warning suggesting `chat`.
+
 > **NOTE**
 > On MacOS set the bind configuration line to 
 > ```
@@ -318,17 +345,17 @@ bind = *
 # Port to run the web server on.
 port = 8081
 
-# Path to TLS certificate (leave blank to disable HTTPS).
+# PEM file containing the TLS certificate and private key (blank disables HTTPS).
 tls_cert =
-
-# Path for the ACME challenge if using Let's Encrypt.
-acme_challenge =
 
 
 # -------------------------
 # Site Appearance & Behavior
 # -------------------------
 [site]
+# Layout for all visitors. Use modern (4.0), classic (3.0.9.1), or text (compact).
+frontend = modern
+
 # The domain name of your site.
 domain =
 
@@ -343,7 +370,7 @@ message = Real time data from around the bay area and beyond.
 
 # Enable or disable site features (as strings: "True" or "False").
 nodes = True
-conversations = True
+chat = True
 everything = True
 graphs = True
 stats = True
@@ -359,6 +386,18 @@ map_top_left_lat = 39
 map_top_left_lon = -123
 map_bottom_right_lat = 36
 map_bottom_right_lon = -121
+
+# Base map tiles for every map. Leave map_tile_url empty for OpenStreetMap. Set it to
+# your own tile server (for a network without Internet access, or another map style);
+# {z}, {x} and {y} are replaced by the tile zoom and position, and {s} by a subdomain
+# (a, b or c). A custom server replaces the OpenTopoMap layer too. Credit the map data
+# and style with map_tile_attribution (HTML allowed). map_tile_name labels it in the map
+# layer picker (default: the server's host name). map_tile_max_zoom is the deepest zoom
+# level it serves (default: 19).
+map_tile_url =
+map_tile_attribution =
+map_tile_name =
+map_tile_max_zoom = 19
 
 # Updates intervals in seconds, zero or negative number means no updates
 # defaults will be 3 seconds
@@ -376,8 +415,8 @@ net_tag = #BayMeshNet
 # MQTT server hostname or IP.
 server = mqtt.bayme.sh
 
-# Topics to subscribe to (as JSON-like list, but still a string).
-topics = ["msh/US/bayarea/#", "msh/US/CA/mrymesh/#", "msh/US/CA/sacvalley"]
+# Topics as a valid JSON array of strings. /# includes all descendant topics.
+topics = ["msh/US/bayarea/#", "msh/US/CA/mrymesh/#", "msh/US/CA/sacvalley/#"]
 
 # Port used by MQTT (typically 1883 for unencrypted).
 port = 1883
@@ -418,7 +457,7 @@ vacuum = False
 # -------------------------
 [logging]
 # Enable or disable HTTP access logs from the web server
-# When disabled, request logs like "GET /api/chat" will not appear
+# When disabled, request logs like "GET /api/packets" will not appear
 # Application logs (errors, startup messages, etc.) are unaffected
 # Set to True to enable, False to disable (default: False)
 access_log = False

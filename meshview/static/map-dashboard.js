@@ -17,7 +17,7 @@ function renderNodeExplorer() {
     matches.sort((a, b) => (b.last_seen_us || 0) - (a.last_seen_us || 0));
     const list = document.getElementById('mesh-node-list');
     list.replaceChildren();
-    document.getElementById('node-result-count').textContent = matches.length;
+    document.querySelectorAll('.node-result-count').forEach(count => { count.textContent = matches.length; });
     if (!matches.length) {
         const empty = document.createElement('p');
         empty.className = 'mesh-empty';
@@ -59,8 +59,10 @@ document.getElementById('fit-network').addEventListener('click', () => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const counts = await response.json();
         document.getElementById('metric-packets').textContent = Number(counts.total_packets || 0).toLocaleString(MeshI18n.language);
+        document.getElementById('metric-status').removeAttribute('aria-busy');
         document.getElementById('metric-status').textContent = MeshI18n.t("All packets in database");
     } catch (error) {
+        document.getElementById('metric-status').removeAttribute('aria-busy');
         document.getElementById('metric-status').textContent = MeshI18n.t("Packet totals unavailable");
         console.error('Dashboard totals:', error);
     }

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block body_class %}mesh-data-page text-home{% endblock %}
+
+{% block body %}
+<header class="data-heading">
+    <h1>{{ tr("Recently heard nodes") }}</h1>
+</header>
+{% if site_description %}<p class="text-home-description">{{ site_description }}</p>{% endif %}
+<p id="recent-status" role="status" hidden>{{ tr("Loading...") }}</p>
+<ul id="recent-nodes" hidden></ul>
+<noscript><p>{{ tr("Enable JavaScript to see recently heard nodes.") }}</p></noscript>
+<script>
+    async function showRecentNodes() {
+        const status = document.getElementById("recent-status");
+        const list = document.getElementById("recent-nodes");
+        status.hidden = false;
+        try {
+            const response = await fetch("/api/nodes?limit=10&sort=-last_seen_us&fields=long_name,short_name");
+            if (!response.ok) throw new Error("Node list request failed");
+            const {nodes} = await response.json();
+            if (!nodes.length) {
+                status.textContent = {{ tr("No nodes found") | tojson }};
+                return;
+            }
+            for (const node of nodes) {
+                const link = document.createElement("a");
+                link.href = "/node/" + encodeURIComponent(node.node_id);
+                link.textContent = node.long_name || node.short_name || node.node_id;
+                const item = document.createElement("li");
+                item.append(link);
+                list.append(item);
+            }
+            status.hidden = true;
+            list.hidden = false;
+        } catch {
+            status.textContent = {{ tr("Unable to load nodes. Reload to try again.") | tojson }};
+        }
+    }
+    showRecentNodes();
+</script>
+{% endblock %}

@@ -1,0 +1,83 @@
+[data-frontend="text"] body {
+    background: Canvas;
+    color: CanvasText;
+    font: 1rem/1.5 system-ui, sans-serif;
+}
+[data-frontend="text"] a:focus-visible { outline-offset: 3px; }
+[data-frontend="text"] .text-header {
+    box-sizing: border-box;
+    flex-shrink: 0;
+    width: 100%;
+    max-width: 75rem;
+    margin: 0 auto;
+    padding: .75rem 1rem .5rem;
+    border-bottom: 1px solid var(--mesh-border, GrayText);
+    overflow-wrap: anywhere;
+}
+[data-frontend="text"] .text-brand { font-weight: 650; }
+[data-frontend="text"] .text-header nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .15rem 1rem;
+    margin: .35rem 0;
+    font-size: .9rem;
+}
+[data-frontend="text"] .text-header a[aria-current="page"] { font-weight: 700; }
+[data-frontend="text"] .mesh-content { max-width: 75rem; padding: .75rem 1rem; }
+[data-frontend="text"] .mesh-footer {
+    width: 100%;
+    max-width: 75rem;
+    margin-inline: auto;
+    padding: .65rem 1rem;
+}
+[data-frontend="text"] .mesh-footer-project { text-decoration: underline; }
+[data-frontend="text"] .mesh-footer-project > .ti,
+[data-frontend="text"] .mesh-metric-icon { display: none; }
+[data-frontend="text"] .mesh-metrics { gap: .5rem 1rem; }
+[data-frontend="text"] .mesh-metric {
+    display: block;
+    padding: .35rem 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+[data-frontend="text"] .mesh-metric strong {
+    display: block;
+    font-size: 1.15rem;
+    color: inherit;
+}
+[data-frontend="text"] :is(.card-section, .chart-container, .data-toolbar, .graph-panel, .mesh-map-panel) {
+    border-radius: 0;
+    box-shadow: none;
+}
+[data-frontend="text"] :is(.card-section, .data-toolbar) { padding: .65rem; }
+[data-frontend="text"] .data-heading h1 { font-size: 1.25rem; }
+[data-frontend="text"] .text-home .mesh-content { padding-block: .5rem; }
+[data-frontend="text"] .text-home .data-heading { margin-bottom: .25rem; }
+[data-frontend="text"] .text-home .data-heading h1 { margin: 0; font-size: 1rem; }
+[data-frontend="text"] .text-home-description,
+[data-frontend="text"] #recent-status {
+    margin: 0 0 .25rem;
+    color: var(--mesh-muted);
+    font-size: .875rem;
+}
+[data-frontend="text"] #recent-nodes {
+    columns: 16rem 3;
+    column-gap: 1.5rem;
+    margin: 0;
+    padding-inline-start: 1.25rem;
+    font-size: .875rem;
+    line-height: 1.4;
+}
+[data-frontend="text"] #recent-nodes li {
+    break-inside: avoid;
+    overflow-wrap: anywhere;
+}
+[data-frontend="text"] .mesh-data-page table th {
+    background: var(--mesh-soft);
+    color: var(--mesh-text);
+}
+[data-frontend="text"] .mesh-data-page table :is(th, td) {
+    height: auto;
+    padding: .4rem .6rem;
+}

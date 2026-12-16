@@ -1,0 +1,1131 @@
+{% extends "base.html" %}
+{% block theme %}light{% endblock %}
+{% block body_class %}mesh-data-page mesh-stats-page{% endblock %}
+
+{% block css %}
+{% include "data-page-styles.html" %}
+<style>
+.main-container { width:100%; }
+/* Phones: a shorter top nodes link so it fits beside the title. */
+.label-short { display:none; }
+@media(max-width:700px) { .label-long { display:none; } .label-short { display:inline; } }
+.stats-chart-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.card-section { min-width:0; display:flex; flex-direction:column; gap:10px; padding:16px 20px 20px; background:var(--mesh-surface); border:1px solid var(--mesh-border); border-radius:9px; }
+.chart-head { display:flex; align-items:center; gap:12px; padding-bottom:8px; border-bottom:1px solid var(--mesh-border); }
+.section-header { flex:1; min-width:0; font-size:15px; font-weight:600; line-height:1.35; color:var(--mesh-text); margin:0; }
+.chart-tools { display:flex; gap:4px; margin-left:auto; }
+.chart-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; min-height:31px; }
+.chart-filter { width:auto; max-width:100%; }
+.chart-wrap { position:relative; }
+.chart-overlay { position:absolute; top:0; left:0; z-index:1; }
+.total-count,.chart-note { font-size:12px; color:var(--mesh-muted); margin:0; }
+.chart { width:100%; min-width:0; height:var(--stats-chart-height,340px); flex:1 0 auto; }
+#chart_hourly_all,#chart_portnum_1 { height:var(--stats-chart-height,380px); }
+#chartModal { display:none; position:fixed; inset:0; background:#17263c99; z-index:9999; justify-content:center; align-items:center; padding:16px; }
+#chartModal > div { position:relative; width:95%; max-width:1200px; height:85%; background:var(--mesh-surface); border-radius:10px; padding:48px 16px 16px; display:flex; flex-direction:column; }
+#chartModal #closeModal { position:absolute; top:10px; right:12px; font-size:22px; padding:0; width:32px; height:32px; line-height:1; }
+#altitude-map-modal[hidden] { display:none; }
+#altitude-map-modal { position:fixed; inset:0; z-index:10000; display:flex; align-items:center; justify-content:center; padding:16px; background:#17263c99; }
+.altitude-map-dialog { width:min(1100px,100%); height:85dvh; display:flex; flex-direction:column; background:var(--mesh-surface); border:1px solid var(--mesh-border); border-radius:10px; padding:16px; }
+.altitude-map-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.altitude-map-controls { display:flex; align-items:center; gap:10px; margin-left:auto; }
+.altitude-map-filter { display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:13px; }
+#altitude-map-minimum { width:90px; }
+.altitude-map-heading h2 { font-size:18px; margin:0; }
+#altitude-map-status { color:var(--mesh-muted); font-size:13px; margin:10px 0; }
+#altitude-router-map { flex:1; min-height:0; border-radius:6px; }
+.altitude-router-icon { background:transparent; border:0; }
+.altitude-router-icon svg { width:32px; height:32px; filter:drop-shadow(0 2px 3px #0005); }
+.altitude-router-label { background:var(--mesh-surface); color:var(--mesh-text); border-color:var(--mesh-border); box-shadow:none; font-size:9px; line-height:1.2; padding:2px 4px; }
+#modalChart { flex:1; min-height:0; width:100%; }
+@media(max-width:1000px) { .stats-chart-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:700px) { .card-section { padding:12px 14px 14px; gap:8px; } .chart { height:var(--stats-chart-height,320px); } }
+</style>
+{% endblock %}
+
+{% block head %}
+<script src="/static/vendor/echarts-5.5.0/dist/echarts.min.js"></script>
+<script src="/static/portmaps.js"></script>
+{% endblock %}
+
+{% block body %}
+<div class="main-container">
+    <header class="data-heading is-compact"><div class="data-title"><h1>{{ tr("Mesh statistics") }}</h1></div><div class="data-actions"><a class="mesh-secondary-button" href="/top"><span class="label-long">{{ tr("Top nodes ↗") }}</span><span class="label-short">{{ tr("Top ↗") }}</span></a></div></header>
+
+    {% macro chart_tools(chart, export_label) -%}
+        <button type="button" class="chart-tool expand-btn" data-chart="{{ chart }}" title="{{ tr("Expand chart") }}" aria-label="{{ tr("Expand chart") }}"><span class="ti ti-arrows-maximize" aria-hidden="true"></span></button>
+        <button type="button" class="chart-tool export-btn" data-chart="{{ chart }}" title="{{ export_label }}" aria-label="{{ export_label }}"><span class="ti ti-download" aria-hidden="true"></span></button>
+    {%- endmacro %}
+    {% set export_csv = tr("Export CSV") %}
+    {% set export_top = tr("Export top 50 CSV") %}
+
+    <section class="mesh-metrics" aria-label="{{ tr("Network summary") }}">
+        <div class="mesh-metric"><span class="mesh-metric-icon" aria-hidden="true"><span class="ti ti-antenna"></span></span><span data-translate-lang="total_nodes">Total Nodes</span><strong id="summary_nodes">—</strong></div>
+        <div class="mesh-metric"><span class="mesh-metric-icon" aria-hidden="true"><span class="ti ti-package"></span></span><span data-translate-lang="total_packets">Total Packets</span><strong id="summary_packets">—</strong></div>
+        <div class="mesh-metric"><span class="mesh-metric-icon" aria-hidden="true"><span class="ti ti-eye"></span></span><span data-translate-lang="total_packets_seen">Total Packets Seen</span><strong id="summary_seen">—</strong></div>
+        <div class="mesh-metric"><span class="mesh-metric-icon" aria-hidden="true"><span class="ti ti-router"></span></span><span data-translate-lang="total_gateways">Total Gateways</span><strong id="summary_gateways">—</strong></div>
+    </section>
+
+    {% set ranges %}
+            <option value="7">{{ tr("7 days") }}</option>
+            <option value="14">{{ tr("14 days") }}</option>
+            <option value="30">{{ tr("1 month") }}</option>
+            <option value="183">{{ tr("6 months") }}</option>
+            <option value="365">{{ tr("1 year") }}</option>
+            <option value="all" selected>{{ tr("All") }}</option>
+    {% endset %}
+
+    <div class="stats-chart-grid">
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="daily_snapshot_packets_history">Daily Packet Snapshot History</h2>
+            <div class="chart-tools">{{ chart_tools("chart_daily_snapshot_packets", export_csv) }}</div>
+        </div>
+        <div class="chart-wrap">
+            <select id="snapshotPacketsRange" class="chart-filter chart-overlay" aria-label="{{ tr("Snapshot packet timeframe") }}">{{ ranges }}</select>
+            <div id="chart_daily_snapshot_packets" class="chart"></div>
+        </div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="daily_snapshot_nodes_gateways_history">Daily Node/Gateway Snapshot History</h2>
+            <div class="chart-tools">{{ chart_tools("chart_daily_snapshot_nodes_gateways", export_csv) }}</div>
+        </div>
+        <div class="chart-wrap">
+            <select id="snapshotNodesGatewaysRange" class="chart-filter chart-overlay" aria-label="{{ tr("Snapshot node and gateway timeframe") }}">{{ ranges }}</select>
+            <div id="chart_daily_snapshot_nodes_gateways" class="chart"></div>
+        </div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="text_senders_title">Top text senders · main channel</h2>
+            <div class="chart-tools">
+                <button id="text-nodes-refresh" type="button" class="chart-tool" title="{{ tr("Refresh sample") }}" aria-label="{{ tr("Refresh sample") }}"><span class="ti ti-refresh" aria-hidden="true"></span></button>
+                {{ chart_tools("chart_text_nodes", export_top) }}
+            </div>
+        </div>
+        <div class="chart-controls">
+            <span class="total-count" id="text-nodes-status" role="status" aria-busy="true" data-translate-lang="loading">Loading…</span>
+        </div>
+        <div id="chart_text_nodes" class="chart"></div>
+        <p class="chart-note" data-translate-lang="text_senders_description">Top 10 senders from the latest 500 text packets across all channels. Only packets on the sender’s recorded main channel count; unknown channels are excluded.</p>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="altitude_title">10 highest routers · altitude</h2>
+            <div class="chart-tools">
+                <button id="altitude-refresh" type="button" class="chart-tool" title="{{ tr("Refresh report") }}" aria-label="{{ tr("Refresh report") }}"><span class="ti ti-refresh" aria-hidden="true"></span></button>
+                <button id="altitude-map-button" type="button" class="chart-tool" disabled title="{{ tr("Map top 50") }}" aria-label="{{ tr("Map top 50") }}"><span class="ti ti-map-2" aria-hidden="true"></span></button>
+                {{ chart_tools("chart_altitude", export_top) }}
+            </div>
+        </div>
+        <div class="chart-controls">
+            <span class="total-count" id="altitude-status" role="status" aria-busy="true" data-translate-lang="loading">Loading…</span>
+        </div>
+        <div id="chart_altitude" class="chart"></div>
+        <p class="chart-note" data-translate-lang="altitude_description">Latest reported altitude in meters above sea level. Only ROUTER, ROUTER_CLIENT, and ROUTER_LATE nodes at least 100 m above sea level are included. Click a bar to view the node.</p>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="packet_types_last_24h">Packet Types - Last 24 Hours</h2>
+            <div class="chart-tools">{{ chart_tools("chart_packet_types", export_csv) }}</div>
+        </div>
+        <div class="chart-controls">
+            <select id="channelSelect" class="chart-filter" aria-label="{{ tr("Packet type channel") }}">
+                <option value="" data-translate-lang="all_channels">All Channels</option>
+            </select>
+        </div>
+        <div id="chart_packet_types" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="packets_per_day_text">Packets per Day - Text Messages (Port 1, Last 14 Days)</h2>
+            <div class="chart-tools">{{ chart_tools("chart_daily_portnum_1", export_csv) }}</div>
+        </div>
+        <div class="chart-controls"><span id="total_daily_portnum_1" class="total-count">{{ tr("Total: 0") }}</span></div>
+        <div id="chart_daily_portnum_1" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="packets_per_hour_all">Packets per Hour - All Ports</h2>
+            <div class="chart-tools">{{ chart_tools("chart_hourly_all", export_csv) }}</div>
+        </div>
+        <div class="chart-controls"><span id="total_hourly_all" class="total-count">{{ tr("Total: 0") }}</span></div>
+        <div id="chart_hourly_all" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="packets_per_hour_text">Packets per Hour - Text Messages (Port 1)</h2>
+            <div class="chart-tools">{{ chart_tools("chart_portnum_1", export_csv) }}</div>
+        </div>
+        <div class="chart-controls"><span id="total_portnum_1" class="total-count">{{ tr("Total: 0") }}</span></div>
+        <div id="chart_portnum_1" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="hardware_breakdown">Hardware Breakdown</h2>
+            <div class="chart-tools">{{ chart_tools("chart_hw_model", export_csv) }}</div>
+        </div>
+        <div id="chart_hw_model" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="role_breakdown">Role Breakdown</h2>
+            <div class="chart-tools">{{ chart_tools("chart_role", export_csv) }}</div>
+        </div>
+        <div id="chart_role" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="channel_breakdown">Channel Breakdown</h2>
+            <div class="chart-tools">{{ chart_tools("chart_channel", export_csv) }}</div>
+        </div>
+        <div id="chart_channel" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="gateway_channel_breakdown">Gateway Channel Breakdown</h2>
+            <div class="chart-tools">{{ chart_tools("chart_gateway_channel", export_csv) }}</div>
+        </div>
+        <div id="chart_gateway_channel" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="gateway_role_breakdown">Gateway Role Breakdown</h2>
+            <div class="chart-tools">{{ chart_tools("chart_gateway_role", export_csv) }}</div>
+        </div>
+        <div id="chart_gateway_role" class="chart"></div>
+    </section>
+
+    <section class="card-section">
+        <div class="chart-head">
+            <h2 class="section-header" data-translate-lang="gateway_firmware_breakdown">Gateway Firmware Breakdown</h2>
+            <div class="chart-tools">{{ chart_tools("chart_gateway_firmware", export_csv) }}</div>
+        </div>
+        <div id="chart_gateway_firmware" class="chart"></div>
+    </section>
+    </div>
+</div>
+
+<div id="altitude-map-modal" role="dialog" aria-modal="true" aria-labelledby="altitude-map-title" hidden>
+    <div class="altitude-map-dialog">
+        <div class="altitude-map-heading">
+            <h2 id="altitude-map-title" data-translate-lang="altitude_map_title">Highest routers · top 50</h2>
+            <div class="altitude-map-controls">
+                <label class="altitude-map-filter" for="altitude-map-minimum">
+                    <span data-translate-lang="minimum_altitude">{{ tr("Minimum altitude (m)") }}</span>
+                    <input id="altitude-map-minimum" type="number" value="500" step="1" required>
+                </label>
+                <button id="altitude-map-close" type="button" data-translate-aria-label="close_router_map" aria-label="Close router map">&times;</button>
+            </div>
+        </div>
+        <p id="altitude-map-status" role="status"></p>
+        <div id="altitude-router-map" data-translate-aria-label="router_map_label" aria-label="Map of highest routers and their altitudes"></div>
+    </div>
+</div>
+
+<!-- Modal for expanded charts -->
+<div id="chartModal" role="dialog" aria-modal="true" aria-label="{{ tr("Expanded chart") }}">
+    <div>
+        <button id="closeModal" type="button" aria-label="{{ tr("Close expanded chart") }}">&times;</button>
+        <div id="modalChart"></div>
+    </div>
+</div>
+
+<script>
+const PORTNUM_LABELS = window.PORT_LABEL_MAP;
+
+
+// Named placeholders let translators reorder dynamic values without changing code.
+function statsText(key, values = {}) {
+    const template = window.statsTranslations?.[key] || statsReportFallback[key] || key;
+    return template.replace(/\{(\w+)\}/g, (match, name) =>
+        Object.hasOwn(values, name) ? String(values[name]) : match);
+}
+const statsReportFallback = {
+    "minimum_altitude": MeshI18n.t("Minimum altitude (m)"),
+    "altitude_map_filtered_count": MeshI18n.t("Showing {located} of {total} routers at or above {minimum} m"),
+    "node_id": MeshI18n.t("Node ID"),
+    "text_senders_title": MeshI18n.t("Top text senders · main channel"),
+    "refresh_sample": MeshI18n.t("Refresh sample"),
+    "loading": MeshI18n.t("Loading…"),
+    "export_top_50": MeshI18n.t("Export top 50 CSV"),
+    "text_senders_description": MeshI18n.t("Top 10 senders from the latest 500 text packets across all channels. Only packets on the sender’s recorded main channel count; unknown channels are excluded."),
+    "altitude_title": MeshI18n.t("10 highest routers · altitude"),
+    "refresh_report": MeshI18n.t("Refresh report"),
+    "map_top_50": MeshI18n.t("Map top 50"),
+    "altitude_description": MeshI18n.t("Latest reported altitude in meters above sea level. Only ROUTER, ROUTER_CLIENT, and ROUTER_LATE nodes at least 100 m above sea level are included. Click a bar to view the node."),
+    "altitude_map_title": MeshI18n.t("highest routers · top 50"),
+    "close_router_map": MeshI18n.t("Close router map"),
+    "router_map_label": MeshI18n.t("Map of highest routers and their altitudes"),
+    "sample_matches": MeshI18n.t("{matched} of {sample} sampled packets match main channels"),
+    "sample_no_matches": MeshI18n.t("No main-channel matches in {sample} sampled packets"),
+    "channel_label": MeshI18n.t("Channel"),
+    "text_packets": MeshI18n.t("Text packets"),
+    "view_text_packets": MeshI18n.t("Click to view text packets"),
+    "text_senders_error": MeshI18n.t("Unable to load text senders. Use Refresh sample to retry."),
+    "altitude_axis": MeshI18n.t("Altitude (m above sea level)"),
+    "altitude": MeshI18n.t("Altitude"),
+    "altitude_count": MeshI18n.t("Showing {count} nodes · highest first"),
+    "altitude_empty": MeshI18n.t("No routers have reported altitude of 100 m or more."),
+    "altitude_error": MeshI18n.t("Unable to load altitudes. Use Refresh report to retry."),
+    "altitude_popup": MeshI18n.t("{altitude} m above sea level · {role}"),
+    "altitude_map_count": MeshI18n.t("Showing {located} of the top {total} routers · altitude in meters above sea level"),
+    "altitude_map_missing": MeshI18n.t(" · {missing} without a valid location"),
+    "short_name": MeshI18n.t("Short Name"),
+    "long_name": MeshI18n.t("Long Name"),
+    "main_channel": MeshI18n.t("Main Channel"),
+    "meters": MeshI18n.t("{value} m")
+};
+
+let textNodeRows = [];
+let textNodeExportRows = [];
+function rankMainChannelTextSenders(packets, nodes) {
+    const byId = new Map(nodes.map(node => [String(node.node_id), node]));
+    const counts = new Map();
+    const seen = new Set();
+    for (const packet of packets) {
+        if (Number(packet.portnum) !== 1) continue;
+        if (packet.id != null && seen.has(String(packet.id))) continue;
+        if (packet.id != null) seen.add(String(packet.id));
+        const node = byId.get(String(packet.from_node_id));
+        if (!node?.channel || packet.channel !== node.channel) continue;
+        const id = String(node.node_id);
+        if (!counts.has(id)) counts.set(id, {...node, packet_count: 0});
+        counts.get(id).packet_count++;
+    }
+    return [...counts.values()].sort((a, b) =>
+        b.packet_count - a.packet_count || Number(a.node_id) - Number(b.node_id)
+    );
+}
+function openTextSender(params) {
+    if (params.componentType !== "series" || params.seriesType !== "bar") return;
+    const node = textNodeRows[params.dataIndex];
+    if (node) window.location.assign(`/node/${encodeURIComponent(node.node_id)}?portnum=1#node-packets`);
+}
+let textNodesRequest = 0;
+async function loadTextNodes() {
+    const request = ++textNodesRequest;
+    const status = document.getElementById("text-nodes-status");
+    const chart = initMeshChart(document.getElementById("chart_text_nodes"));
+    status.textContent = statsText("loading");
+    status.setAttribute("aria-busy", "true");
+    textNodeRows = [];
+    textNodeExportRows = [];
+    chart.clear();
+    chart.off("click");
+    chart.on("click", openTextSender);
+    try {
+        const response = await fetch("/api/packets?portnum=1&limit=500");
+        if (!response.ok) throw new Error("Unable to load text packets");
+        const data = await response.json();
+        if (!Array.isArray(data.packets)) throw new Error("Invalid packet response");
+        const nodes = await meshFetchNodes(data.packets.slice(0, 500).map(packet => packet.from_node_id));
+        if (request !== textNodesRequest) return;
+        const sample = data.packets.slice(0, 500);
+        const ranked = rankMainChannelTextSenders(sample, nodes);
+        textNodeExportRows = ranked.slice(0, 50);
+        textNodeRows = textNodeExportRows.slice(0, 10);
+        const matched = ranked.reduce((sum, node) => sum + node.packet_count, 0);
+        status.removeAttribute("aria-busy");
+        status.textContent = matched
+            ? statsText("sample_matches", {matched, sample: sample.length})
+            : statsText("sample_no_matches", {sample: sample.length});
+        chart.setOption({
+            tooltip: {
+                trigger: "axis",
+                axisPointer: {type: "shadow"},
+                formatter: params => {
+                    const row = textNodeRows[params[0]?.dataIndex];
+                    if (!row) return "";
+                    return `${escapeHtml(row.long_name || row.short_name || row.node_id)}<br>` +
+                        `${escapeHtml(statsText("channel_label"))}: ${escapeHtml(row.channel)}<br>${escapeHtml(statsText("text_packets"))}: ${row.packet_count.toLocaleString(MeshI18n.language)}<br>${escapeHtml(statsText("view_text_packets"))}`;
+                }
+            },
+            grid: {left: 10, right: 48, top: 12, bottom: 28, containLabel: true},
+            xAxis: {type: "value", minInterval: 1},
+            yAxis: {
+                type: "category", inverse: true,
+                data: textNodeRows.map(row => row.short_name || row.long_name || String(row.node_id)),
+                axisLabel: {width: 90, overflow: "truncate"}
+            },
+            series: [{name: statsText("text_packets"), type: "bar", barMaxWidth: 24,
+                itemStyle: {color: "#2b9961", borderRadius: [0, 4, 4, 0]},
+                label: {show: true, position: "right", color: "#64748b"},
+                data: textNodeRows.map(row => row.packet_count)}]
+        });
+    } catch (error) {
+        if (request !== textNodesRequest) return;
+        status.removeAttribute("aria-busy");
+        status.textContent = statsText("text_senders_error");
+        console.error("Top text senders:", error);
+    }
+}
+document.getElementById("text-nodes-refresh").addEventListener("click", loadTextNodes);
+
+let altitudeRows = [];
+let altitudeExportRows = [];
+let altitudeRouterRows = [];
+function rankAltitudeNodes(nodes, minimumAltitude = 100) {
+    return nodes
+        .filter(node => Number.isFinite(node.last_altitude) && node.last_altitude >= minimumAltitude && node.node_id != null
+            && ["ROUTER", "ROUTER_CLIENT", "ROUTER_LATE"].includes((node.role || "").toUpperCase()))
+        .sort((a, b) => b.last_altitude - a.last_altitude || a.node_id - b.node_id);
+}
+function openAltitudeNode(event) {
+    const node = altitudeRows[event.dataIndex];
+    if (event.componentType === "series" && node) {
+        location.href = `/node/${encodeURIComponent(node.node_id)}`;
+    }
+}
+async function loadAltitudeNodes(refreshNodes = false) {
+    const status = document.getElementById("altitude-status");
+    const refresh = document.getElementById("altitude-refresh");
+    const el = document.getElementById("chart_altitude");
+    const chart = echarts.getInstanceByDom(el) || initMeshChart(el);
+    refresh.disabled = true;
+    document.getElementById("altitude-map-button").disabled = true;
+    status.textContent = statsText("loading");
+    status.setAttribute("aria-busy", "true");
+    chart.off("click");
+    chart.on("click", openAltitudeNode);
+    try {
+        altitudeRouterRows = rankAltitudeNodes(await fetchAltitudeRouters(refreshNodes), -Infinity);
+        altitudeExportRows = altitudeRouterRows.filter(node => node.last_altitude >= 100).slice(0, 50);
+        altitudeRows = altitudeExportRows.slice(0, 10);
+        document.getElementById("altitude-map-button").disabled = altitudeRouterRows.length === 0;
+        const empty = altitudeRows.length === 0;
+        status.classList.toggle("visually-hidden", empty);
+        if (empty) {
+            chart.setOption({title:{text:statsText("altitude_empty"), left:"center", top:"middle",
+                textStyle:{fontSize:13, fontWeight:"normal", color:"#64748b"}}}, true);
+        } else chart.setOption({
+            tooltip: {trigger:"axis", renderMode:"richText", valueFormatter:value => statsText("meters", {value})},
+            grid: {left:10, right:20, top:55, bottom:10, containLabel:true},
+            xAxis: {type:"category", data:altitudeRows.map(node => node.long_name || node.short_name || node.id),
+                axisLabel:{interval:0, rotate:35, width:85, overflow:"truncate"}},
+            yAxis: {type:"value", name:statsText("altitude_axis"), nameGap:20,
+                nameTextStyle:{align:"left"}},
+            series: [{type:"bar", name:statsText("altitude"), barMaxWidth:45,
+                itemStyle:{color:"#187346"},
+                label:{show:true, position:"top", formatter:params => statsText("meters", {value: params.value}), color:"#243247", textBorderWidth:0},
+                data:altitudeRows.map(node => node.last_altitude)}]
+        }, true);
+        status.removeAttribute("aria-busy");
+        status.textContent = altitudeRows.length
+            ? statsText("altitude_count", {count: altitudeRows.length})
+            : statsText("altitude_empty");
+    } catch (error) {
+        altitudeRows = [];
+        altitudeExportRows = [];
+        altitudeRouterRows = [];
+        chart.clear();
+        status.classList.remove("visually-hidden");
+        status.removeAttribute("aria-busy");
+        status.textContent = statsText("altitude_error");
+        console.error(error);
+    } finally {
+        refresh.disabled = false;
+    }
+}
+document.getElementById("altitude-refresh").addEventListener("click", () => loadAltitudeNodes(true));
+
+// Map the highest 50 routers meeting the user-selected altitude threshold.
+let altitudeMap;
+let altitudeMarkers;
+const altitudeMapModal = document.getElementById("altitude-map-modal");
+const altitudeMapButton = document.getElementById("altitude-map-button");
+const altitudeMapClose = document.getElementById("altitude-map-close");
+const altitudeMapMinimum = document.getElementById("altitude-map-minimum");
+function closeAltitudeMap() {
+    altitudeMapModal.hidden = true;
+    altitudeMapButton.focus();
+}
+altitudeMapClose.addEventListener("click", closeAltitudeMap);
+altitudeMapModal.addEventListener("click", event => {
+    if (event.target === altitudeMapModal) closeAltitudeMap();
+});
+altitudeMapModal.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); closeAltitudeMap(); }
+    if (event.key === "Tab") {
+        const controls = [...altitudeMapModal.querySelectorAll('button, input, a[href], [tabindex="0"]')]
+            .filter(el => el.getClientRects().length);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+});
+function renderAltitudeMap() {
+    if (!altitudeMapMinimum.checkValidity()) {
+        altitudeMapMinimum.reportValidity();
+        return;
+    }
+    const minimumAltitude = altitudeMapMinimum.valueAsNumber;
+    const filteredRows = altitudeRouterRows.filter(node => node.last_altitude >= minimumAltitude).slice(0, 50);
+    if (!altitudeMap) {
+        altitudeMap = L.map("altitude-router-map").setView([0,0], 2);
+        // Relief helps read router altitudes; custom tiles replace it.
+        (meshTopoLayer() || meshTileLayer()).addTo(altitudeMap);
+        altitudeMarkers = L.layerGroup().addTo(altitudeMap);
+    }
+    altitudeMarkers.clearLayers();
+    const located = filteredRows.filter(node =>
+        Number.isFinite(node.last_lat) && Number.isFinite(node.last_long)
+        && Math.abs(node.last_lat) <= 900000000 && Math.abs(node.last_long) <= 1800000000
+        && (Math.abs(node.last_lat) > 10000000 || Math.abs(node.last_long) > 10000000));
+    const icon = L.divIcon({className:"altitude-router-icon", iconSize:[32,32], iconAnchor:[16,16],
+        html:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#dc2626" stroke="white" stroke-width="2"/><g fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 21h12v4H10zM16 21v-7m-4 1a6 6 0 0 1 8 0m-11-3a10 10 0 0 1 14 0"/></g><circle cx="16" cy="12" r="1.5" fill="white"/></svg>'});
+    located.forEach(node => {
+        const marker = L.marker([node.last_lat / 1e7,node.last_long / 1e7], {icon}).addTo(altitudeMarkers);
+        const label = document.createElement("span");
+        label.textContent = `${node.short_name || node.long_name || node.id} · ${statsText("meters", {value: node.last_altitude.toLocaleString(MeshI18n.language)})}`;
+        marker.bindTooltip(label, {permanent:true, direction:"top", offset:[0,-16], className:"altitude-router-label"});
+        const details = document.createElement("div");
+        const link = document.createElement("a");
+        link.href = `/node/${encodeURIComponent(node.node_id)}`;
+        link.textContent = node.long_name || node.short_name || node.id;
+        const altitude = document.createElement("p");
+        altitude.textContent = statsText("altitude_popup", {altitude: node.last_altitude.toLocaleString(MeshI18n.language), role: node.role});
+        details.append(link,altitude);
+        marker.bindPopup(details);
+    });
+    const missing = filteredRows.length - located.length;
+    document.getElementById("altitude-map-status").textContent =
+        statsText("altitude_map_filtered_count", {
+            located: located.length, total: filteredRows.length,
+            minimum: minimumAltitude.toLocaleString(MeshI18n.language)
+        }) +
+        (missing ? statsText("altitude_map_missing", {missing}) : '');
+    requestAnimationFrame(() => {
+        altitudeMap.invalidateSize();
+        if (located.length) altitudeMap.fitBounds(located.map(node => [node.last_lat / 1e7,node.last_long / 1e7]), {padding:[60,60], maxZoom:12});
+        else altitudeMap.setView([0,0],2);
+    });
+}
+altitudeMapButton.addEventListener("click", () => {
+    altitudeMapModal.hidden = false;
+    altitudeMapClose.focus();
+    renderAltitudeMap();
+});
+altitudeMapMinimum.addEventListener("input", () => {
+    if (altitudeMapMinimum.validity.valid) renderAltitudeMap();
+});
+altitudeMapMinimum.addEventListener("change", renderAltitudeMap);
+
+// --- Fetch & Processing ---
+async function fetchStats(period_type,length,portnum=null,channel=null){
+    try{
+        let url=`/api/stats?period_type=${period_type}&length=${length}`;
+        if(portnum!==null) url+=`&portnum=${portnum}`;
+        if(channel) url+=`&channel=${channel}`;
+        const res=await fetch(url);
+        if(!res.ok) return [];
+        const json=await res.json();
+        return json.data||[];
+    }catch{return [];}
+}
+
+async function fetchDailySnapshots(){
+    try{
+        const res=await fetch("/api/snapshots/daily");
+        if(!res.ok) return [];
+        const json=await res.json();
+        return json.data||[];
+    }catch{return [];}
+}
+
+// The page asks the API for the nodes and counts it shows instead of downloading every
+// node, which on a big mesh is megabytes.
+async function fetchNodeList(query) {
+    const response = await fetch(`/api/nodes?${query}`);
+    if (!response.ok) throw new Error("Unable to load nodes");
+    const data = await response.json();
+    if (!Array.isArray(data.nodes)) throw new Error("Invalid node response");
+    return data.nodes;
+}
+// The highest routers of each router role. The chart, its export and its map show at most
+// the 50 highest that reach a minimum altitude, which are always among these.
+const ALTITUDE_ROUTER_ROLES = ["ROUTER", "ROUTER_CLIENT", "ROUTER_LATE"];
+let altitudeRoutersPromise = null;
+function fetchAltitudeRouters(refresh = false) {
+    if (refresh) altitudeRoutersPromise = null;
+    if (!altitudeRoutersPromise) {
+        altitudeRoutersPromise = Promise.all(ALTITUDE_ROUTER_ROLES.map(role =>
+            fetchNodeList(`role=${role}&sort=-last_altitude&limit=50&fields=id,long_name,short_name,role,last_altitude,last_lat,last_long`)
+        )).then(lists => lists.flat()).catch(error => {
+            altitudeRoutersPromise = null;
+            throw error;
+        });
+    }
+    return altitudeRoutersPromise;
+}
+// Node counts by field, for all nodes and for MQTT gateways.
+async function fetchNodeFacets(query = "") {
+    try {
+        const response = await fetch(`/api/nodes/facets?${query}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+    } catch (error) {
+        console.error("Unable to load node counts", error);
+        return {total: 0, facets: {}};
+    }
+}
+// Pie data from a facet; nodes without a value count as "Unknown", as before.
+function facetPieData(facet = []) {
+    const counts = new Map();
+    facet.forEach(({value, count}) => {
+        const key = value || MeshI18n.t("Unknown");
+        counts.set(key, (counts.get(key) || 0) + count);
+    });
+    return Array.from(counts, ([name, value]) => ({name, value}));
+}
+
+async function fetchChannels(){
+    try{
+        const res = await fetch("/api/channels");
+        const json = await res.json();
+        return json.channels || [];
+    }catch{
+        return [];
+    }
+}
+
+function buildPacketTypeBreakdownFromSeries(allData, perPortSeries){
+    const totalAll = (allData || []).reduce((sum,d)=>sum+(d.count??d.packet_count??0),0);
+    const results = perPortSeries.map(({portnum, data}) => ({
+        portnum,
+        count: (data || []).reduce((sum,d)=>sum+(d.count??d.packet_count??0),0),
+    }));
+    const trackedTotal = results.reduce((sum,d)=>sum+d.count,0);
+    const other = Math.max(totalAll - trackedTotal,0);
+    if(other>0) results.push({portnum:"other", count:other});
+    return results;
+}
+
+function updateTotalCount(domId,data){
+    const el=document.getElementById(domId);
+    if(!el||!data.length) return;
+    const total=data.reduce((acc,d)=>acc+(d.count??d.packet_count??0),0);
+    el.textContent=MeshI18n.t("Total: {count}", {count: total.toLocaleString(MeshI18n.language)});
+}
+
+function prepareTopN(data,n=20){
+    data.sort((a,b)=>b.value-a.value);
+    let top=data.slice(0,n);
+    if(data.length>n){
+        const otherValue=data.slice(n).reduce((sum,item)=>sum+item.value,0);
+        top.push({name:MeshI18n.t("Other"), value:otherValue});
+    }
+    return top;
+}
+
+function filterSnapshotsByRange(data, rangeValue){
+    if(rangeValue === "all") return data;
+    const days = Number.parseInt(rangeValue, 10);
+    if(Number.isNaN(days) || days <= 0 || !data.length) return data;
+
+    const latest = data.reduce((maxDate, item) => {
+        const itemDate = new Date(`${item.date}T00:00:00Z`);
+        return itemDate > maxDate ? itemDate : maxDate;
+    }, new Date(`${data[0].date}T00:00:00Z`));
+
+    const cutoff = new Date(latest);
+    cutoff.setUTCDate(cutoff.getUTCDate() - (days - 1));
+
+    return data.filter(item => new Date(`${item.date}T00:00:00Z`) >= cutoff);
+}
+
+// --- Chart Rendering ---
+function renderChart(domId,data,type,color){
+    const el=document.getElementById(domId);
+    if(!el) return;
+    const chart=initMeshChart(el);
+    const periods=data.map(d=>(d.period??d.period===0)?d.period.toString():'');
+    const counts=data.map(d=>d.count??d.packet_count??0);
+    const hourly = domId === 'chart_hourly_all' || domId === 'chart_portnum_1';
+    chart.setOption({
+        backgroundColor:'#ffffff',
+        tooltip:{trigger:'axis'},
+        grid:{left:10, right:20, top:20, bottom:10, containLabel:true},
+        xAxis:{
+            type:'category',
+            data:periods,
+            axisLine:{lineStyle:{color:'#c3cfdf'}},
+            axisLabel:hourly
+                // The tooltip keeps the full date; the axis only needs the hour.
+                ? {color:'#64748b', hideOverlap:true, formatter:value => value.slice(11) || value}
+                : {rotate:45,color:'#64748b'}
+        },
+        yAxis:{
+            type:'value',
+            axisLine:{lineStyle:{color:'#c3cfdf'}},
+            axisLabel:{color:'#64748b'}
+        },
+        series:[{
+            data:counts,
+            type:type,
+            smooth:type==='line',
+            itemStyle:{color:color},
+            areaStyle:type==='line'?{}:undefined
+        }]
+    });
+    return chart;
+}
+
+function renderPieChart(elId,data,name){
+    const el=document.getElementById(elId);
+    if(!el) return;
+    const chart=initMeshChart(el);
+    const top20=prepareTopN(data,20);
+    chart.setOption({
+        backgroundColor:"#ffffff",
+        tooltip:{
+            trigger:"item",
+            formatter: params=>`${escapeHtml(params.name)}: ${Math.round(params.percent)}% (${params.value})`
+        },
+        series:[{
+            name:name,
+            type:"pie",
+            radius:["30%","70%"],
+            center:["50%","50%"],
+            avoidLabelOverlap:true,
+            itemStyle:{
+                borderRadius:6,
+                borderColor:"#ffffff",
+                borderWidth:2
+            },
+            label:{
+                show:true,
+                formatter:"{b}\n{d}%",
+                color:"#64748b",
+                fontSize:10
+            },
+            labelLine:{
+                show:true,
+                length:10,
+                length2:6
+            },
+            data:top20
+        }]
+    });
+    return chart;
+}
+
+function makeTelemetryLine(name, color, seriesData) {
+    return {
+        name,
+        type: "line",
+        smooth: true,
+        connectNulls: true,
+        showSymbol: true,
+        symbol: "circle",
+        symbolSize: 7,
+        lineStyle: {
+            width: 2,
+            color,
+            shadowColor: color.replace("1)", "0.35)"),
+            shadowBlur: 8,
+            shadowOffsetY: 3
+        },
+        itemStyle: {
+            color,
+            borderColor: "#000",
+            borderWidth: 1
+        },
+        areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: color.replace("1)", "0.5)") },
+                { offset: 0.6, color: color.replace("1)", "0.2)") },
+                { offset: 1, color: "rgba(0,0,0,0)" }
+            ])
+        },
+        data: seriesData
+    };
+}
+
+function renderDailySnapshotPacketsChart(domId,data){
+    const el=document.getElementById(domId);
+    if(!el) return;
+    const chart=echarts.getInstanceByDom(el) || initMeshChart(el);
+    const labels=data.map(d=>d.date||"");
+    const packetCounts=data.map(d=>d.packet_count??0);
+
+    chart.setOption({
+        backgroundColor:'#ffffff',
+        tooltip:{trigger:'axis'},
+        // Sits on the right of the timeframe select, which overlays the chart.
+        legend:{
+            right:0, top:6,
+            data:[MeshI18n.t("Packets")],
+            textStyle:{color:'#64748b'}
+        },
+        grid:{left:10, right:20, top:56, bottom:10, containLabel:true},
+        xAxis:{
+            type:'category',
+            data:labels,
+            axisLine:{lineStyle:{color:'#c3cfdf'}},
+            axisLabel:{rotate:45,color:'#64748b'}
+        },
+        yAxis:{
+            type:'value',
+            axisLine:{lineStyle:{color:'#c3cfdf'}},
+            axisLabel:{color:'#64748b'}
+        },
+        series:[
+            makeTelemetryLine(MeshI18n.t("Packets"), "rgba(255,214,82,1)", packetCounts)
+        ]
+    });
+    return chart;
+}
+
+function renderDailySnapshotNodesGatewaysChart(domId,data){
+    const el=document.getElementById(domId);
+    if(!el) return;
+    const chart=echarts.getInstanceByDom(el) || initMeshChart(el);
+    const labels=data.map(d=>d.date||"");
+    const nodeCounts=data.map(d=>d.node_count??0);
+    const gatewayCounts=data.map(d=>d.gateway_count??0);
+
+    chart.setOption({
+        backgroundColor:'#ffffff',
+        tooltip:{trigger:'axis'},
+        legend:{
+            right:0, top:6,
+            data:[MeshI18n.t("Nodes"),MeshI18n.t("Gateways")],
+            textStyle:{color:'#64748b'}
+        },
+        grid:{left:10, right:20, top:56, bottom:10, containLabel:true},
+        xAxis:{
+            type:'category',
+            data:labels,
+            axisLine:{lineStyle:{color:'#c3cfdf'}},
+            axisLabel:{rotate:45,color:'#64748b'}
+        },
+        yAxis:{
+            type:'value',
+            axisLine:{lineStyle:{color:'#c3cfdf'}},
+            axisLabel:{color:'#64748b'}
+        },
+        series:[
+            makeTelemetryLine(MeshI18n.t("Nodes"), "rgba(79,155,255,1)", nodeCounts),
+            makeTelemetryLine(MeshI18n.t("Gateways"), "rgba(138,255,108,1)", gatewayCounts)
+        ]
+    });
+    return chart;
+}
+
+
+// --- Packet Type Pie Chart ---
+async function fetchPacketTypeBreakdown(channel=null) {
+    const portnums = [1,3,4,67,70,71];
+    const requests = portnums.map(async pn => {
+        const data = await fetchStats('hour',24,pn,channel);
+        const total = (data || []).reduce((sum,d)=>sum+(d.count??d.packet_count??0),0);
+        return {portnum: pn, count: total};
+    });
+
+    const allData = await fetchStats('hour',24,null,channel);
+    const totalAll = allData.reduce((sum,d)=>sum+(d.count??d.packet_count??0),0);
+
+    const results = await Promise.all(requests);
+    const trackedTotal = results.reduce((sum,d)=>sum+d.count,0);
+    const other = Math.max(totalAll - trackedTotal,0);
+    if(other>0) results.push({portnum:"other", count:other});
+    return results;
+}
+
+// --- Init ---
+let chartHourlyAll, chartPortnum1, chartPortnum3, chartPortnum4, chartPortnum67, chartPortnum70, chartPortnum71;
+let chartDailyAll, chartDailyPortnum1;
+let chartDailySnapshotPackets, chartDailySnapshotNodesGateways;
+let chartHwModel, chartRole, chartChannel;
+let chartGatewayChannel, chartGatewayRole, chartGatewayFirmware;
+let chartPacketTypes;
+let defaultPacketTypesData = [];
+let dailySnapshots = [];
+
+function renderSnapshotCharts(){
+    const packetsRange = document.getElementById("snapshotPacketsRange")?.value || "all";
+    const nodesGatewaysRange = document.getElementById("snapshotNodesGatewaysRange")?.value || "all";
+    chartDailySnapshotPackets = renderDailySnapshotPacketsChart(
+        "chart_daily_snapshot_packets",
+        filterSnapshotsByRange(dailySnapshots, packetsRange)
+    );
+    chartDailySnapshotNodesGateways = renderDailySnapshotNodesGatewaysChart(
+        "chart_daily_snapshot_nodes_gateways",
+        filterSnapshotsByRange(dailySnapshots, nodesGatewaysRange)
+    );
+}
+
+async function init(){
+    // Channel selector
+    const channels = await fetchChannels();
+    const select = document.getElementById("channelSelect");
+    channels.forEach(ch=>{
+        const opt = document.createElement("option");
+        opt.value = ch;
+        opt.textContent = ch;
+        select.appendChild(opt);
+    });
+
+    // Daily snapshot histogram
+    dailySnapshots = await fetchDailySnapshots();
+    renderSnapshotCharts();
+
+    // Daily port 1
+    const dailyPort1Data=await fetchStats('day',14,1);
+    updateTotalCount('total_daily_portnum_1',dailyPort1Data);
+    chartDailyPortnum1=renderChart('chart_daily_portnum_1',dailyPort1Data,'bar','#ff5722');
+
+    // Hourly all ports
+    const hourlyAllData=await fetchStats('hour',24);
+    updateTotalCount('total_hourly_all',hourlyAllData);
+    chartHourlyAll=renderChart('chart_hourly_all',hourlyAllData,'bar','#168e84');
+
+    // Hourly per port
+    const portnums=[1,3,4,67,70,71];
+    const colors=['#ff5722','#2196f3','#9c27b0','#b88a15','#795548','#4caf50'];
+    const domIds=['chart_portnum_1','chart_portnum_3','chart_portnum_4','chart_portnum_67','chart_portnum_70','chart_portnum_71'];
+    const totalIds=['total_portnum_1','total_portnum_3','total_portnum_4','total_portnum_67','total_portnum_70','total_portnum_71'];
+
+    const allData=await Promise.all(portnums.map(pn=>fetchStats('hour',24,pn)));
+    for(let i=0;i<portnums.length;i++){
+        updateTotalCount(totalIds[i],allData[i]);
+        window['chartPortnum'+portnums[i]]=renderChart(domIds[i],allData[i],'bar',colors[i]);
+    }
+
+    // Nodes for breakdown + summary node count
+    const [nodeCounts, gatewayCounts] = await Promise.all([
+        fetchNodeFacets(),
+        fetchNodeFacets("is_mqtt_gateway=true")
+    ]);
+    chartHwModel=renderPieChart("chart_hw_model",facetPieData(nodeCounts.facets.hw_model),"Hardware");
+    chartRole=renderPieChart("chart_role",facetPieData(nodeCounts.facets.role),MeshI18n.t("Role"));
+    chartChannel=renderPieChart("chart_channel",facetPieData(nodeCounts.facets.channel),MeshI18n.t("Channel"));
+
+    chartGatewayChannel = renderPieChart(
+        "chart_gateway_channel",
+        facetPieData(gatewayCounts.facets.channel),
+        MeshI18n.t("Gateway Channel")
+    );
+    chartGatewayRole = renderPieChart(
+        "chart_gateway_role",
+        facetPieData(gatewayCounts.facets.role),
+        MeshI18n.t("Gateway Role")
+    );
+    chartGatewayFirmware = renderPieChart(
+        "chart_gateway_firmware",
+        facetPieData(gatewayCounts.facets.firmware),
+        MeshI18n.t("Gateway Firmware")
+    );
+
+    const summaryNodesEl = document.getElementById("summary_nodes");
+    if (summaryNodesEl) {
+        summaryNodesEl.textContent = nodeCounts.total.toLocaleString(MeshI18n.language);
+    }
+    const summaryGatewaysEl = document.getElementById("summary_gateways");
+    if (summaryGatewaysEl) {
+        summaryGatewaysEl.textContent = gatewayCounts.total.toLocaleString(MeshI18n.language);
+    }
+
+    // Packet types pie
+    const packetSeries = portnums.map((pn, i) => ({ portnum: pn, data: allData[i] }));
+    const packetTypesData = buildPacketTypeBreakdownFromSeries(hourlyAllData, packetSeries);
+    defaultPacketTypesData = packetTypesData;
+    const formatted = packetTypesData
+        .filter(d=>d.count>0)
+        .map(d=>({
+            name: d.portnum==="other"
+                ? MeshI18n.t("Other")
+                : (PORTNUM_LABELS[d.portnum]||MeshI18n.t("Port {port}", {port: d.portnum})),
+            value: d.count
+        }));
+    chartPacketTypes = renderPieChart("chart_packet_types",formatted,MeshI18n.t("Packet Types (Last 24h)"));
+
+    // Total packet + total seen from /api/stats/count
+    try {
+        const countsRes = await fetch("/api/stats/count");
+        if (countsRes.ok) {
+            const countsJson = await countsRes.json();
+            const elPackets = document.getElementById("summary_packets");
+            const elSeen = document.getElementById("summary_seen");
+            if (elPackets) {
+                elPackets.textContent = (countsJson.total_packets || 0).toLocaleString(MeshI18n.language);
+            }
+            if (elSeen) {
+                elSeen.textContent = (countsJson.total_seen || 0).toLocaleString(MeshI18n.language);
+            }
+        }
+    } catch (err) {
+        console.error("Failed to load /api/stats/count:", err);
+    }
+}
+
+window.addEventListener('resize',()=>{
+    document.querySelectorAll('.chart').forEach(el => echarts.getInstanceByDom(el)?.resize());
+    modalChart?.resize();
+});
+
+const modal=document.getElementById("chartModal");
+const modalChartEl=document.getElementById("modalChart");
+let modalChart=null;
+
+document.querySelectorAll(".expand-btn").forEach(btn=>{
+    btn.addEventListener("click",()=>{
+        const chartId=btn.getAttribute("data-chart");
+        const sourceChart=echarts.getInstanceByDom(document.getElementById(chartId));
+        if(!sourceChart)return;
+        modal.style.display="flex";
+        modalChart=initMeshChart(modalChartEl);
+        modalChart.setOption(sourceChart.getOption());
+        modalChart.off("click");
+        if (chartId === "chart_text_nodes") modalChart.on("click", openTextSender);
+        if (chartId === "chart_altitude") modalChart.on("click", openAltitudeNode);
+    });
+});
+
+document.getElementById("closeModal").addEventListener("click",()=>{
+    modal.style.display="none";
+    modalChart?.dispose();
+    modalChart=null;
+});
+
+function downloadCSV(filename,rows){
+    const csvContent=csvFromRows(rows);
+    const blob=new Blob([csvContent],{type:"text/csv;charset=utf-8;"});
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(blob);
+    link.setAttribute("download",filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+document.querySelectorAll(".export-btn").forEach(btn=>{
+    btn.addEventListener("click",()=>{
+        const chartId=btn.getAttribute("data-chart");
+        const chart=echarts.getInstanceByDom(document.getElementById(chartId));
+        if(!chart)return;
+        const option=chart.getOption();
+        let rows=[];
+        if (chartId === "chart_altitude") {
+            rows = [[statsText("node_id"), statsText("short_name"), statsText("long_name"), statsText("altitude_axis")],
+                ...altitudeExportRows.map(node => [node.node_id, node.short_name || "", node.long_name || "", node.last_altitude])];
+            downloadCSV(chartId + ".csv", rows);
+            return;
+        }
+        if (chartId === "chart_text_nodes") {
+            rows = [[statsText("node_id"), statsText("short_name"), statsText("long_name"), statsText("main_channel"), statsText("text_packets")],
+                ...textNodeExportRows.map(row => [row.node_id, row.short_name || "", row.long_name || "", row.channel, row.packet_count])];
+            downloadCSV(chartId + ".csv", rows);
+            return;
+        }
+        if (!option.series?.length) return;
+        if(option.series[0].type==="bar"||option.series[0].type==="line"){
+            const xData=option.xAxis[0].data;
+            const series = option.series || [];
+            if(series.length > 1){
+                const headers = [MeshI18n.t("Period"), ...series.map(s => s.name || MeshI18n.t("Series"))];
+                rows.push(headers);
+                for(let i=0;i<xData.length;i++){
+                    const row=[xData[i]];
+                    series.forEach(s=>{
+                        row.push((s.data && s.data[i]!==undefined) ? s.data[i] : "");
+                    });
+                    rows.push(row);
+                }
+            }else{
+                rows.push([MeshI18n.t("Period"),MeshI18n.t("Count")]);
+                const yData=series[0].data;
+                for(let i=0;i<xData.length;i++) rows.push([xData[i],yData[i]]);
+            }
+        }
+        if(option.series[0].type==="pie"){
+            rows.push([MeshI18n.t("Name"),MeshI18n.t("Value"),MeshI18n.t("Percentage")]);
+            const total=option.series[0].data.reduce((sum,d)=>sum+d.value,0);
+            option.series[0].data.forEach(d=>{
+                const percent=Math.round((d.value/total)*100);
+                rows.push([d.name,d.value,percent+"%"]);
+            });
+        }
+        downloadCSV(chartId+".csv",rows);
+    });
+});
+
+document.getElementById("channelSelect").addEventListener("change", async (e)=>{
+    const channel = e.target.value;
+    const packetTypesData = channel ? await fetchPacketTypeBreakdown(channel) : defaultPacketTypesData;
+    const formatted = packetTypesData
+        .filter(d=>d.count>0)
+        .map(d=>({
+            name: d.portnum==="other"
+                ? MeshI18n.t("Other")
+                : (PORTNUM_LABELS[d.portnum]||MeshI18n.t("Port {port}", {port: d.portnum})),
+            value: d.count
+        }));
+    chartPacketTypes?.dispose();
+    chartPacketTypes = renderPieChart("chart_packet_types",formatted,MeshI18n.t("Packet Types (Last 24h)"));
+});
+
+document.getElementById("snapshotPacketsRange")?.addEventListener("change", renderSnapshotCharts);
+document.getElementById("snapshotNodesGatewaysRange")?.addEventListener("change", renderSnapshotCharts);
+
+// Kick everything off
+init();
+
+// --- Load config and translations ---
+async function loadConfigAndTranslations() {
+    let langCode = "en";
+    try {
+        if (window.site_config?.site) {
+            langCode = window.site_config.site.language || "en";
+        } else {
+            const resConfig = await fetch("/api/config");
+            const cfg = await resConfig.json();
+            window.site_config = cfg;
+            langCode = cfg?.site?.language || "en";
+        }
+    } catch(err) {
+        console.error("Failed to load /api/config:", err);
+        window.site_config = { site: { language: "en" } };
+    }
+
+    try {
+        const resLang = await fetch(`/api/lang?lang=${langCode}&section=stats`);
+        window.statsTranslations = await resLang.json();
+    } catch(err) {
+        console.error("Stats translation load failed:", err);
+        window.statsTranslations = {};
+    }
+
+    document.querySelectorAll("[data-translate-aria-label]").forEach(el => {
+        el.setAttribute("aria-label", statsText(el.dataset.translateAriaLabel));
+    });
+
+    // Apply translations
+    const t = window.statsTranslations || {};
+    document.querySelectorAll("[data-translate-lang]").forEach(el=>{
+        const key = el.getAttribute("data-translate-lang");
+        if(t[key]) el.textContent = t[key];
+    });
+}
+
+// Call after init
+loadConfigAndTranslations().then(() => {
+    loadTextNodes();
+    loadAltitudeNodes();
+});
+</script>
+{% endblock %}

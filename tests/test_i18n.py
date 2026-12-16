@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from meshview.config import map_tiles
 from meshview.i18n import load_catalogs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +44,7 @@ def test_catalog_coverage_and_placeholders(language):
 def test_ui_calls_have_catalog_entries():
     catalog = read_catalog("en")["ui"]
     files = [
-        *(ROOT / "meshview" / "templates").glob("*.html"),
+        *(ROOT / "meshview" / "templates").rglob("*.html"),
         *(ROOT / "meshview" / "static").glob("*.html"),
         *(ROOT / "meshview" / "static").glob("*.js"),
     ]
@@ -69,14 +70,16 @@ def test_ui_calls_have_catalog_entries():
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_all_templates_render(language):
     catalog = read_catalog(language)["ui"]
+    templates = ROOT / "meshview" / "templates"
     env = Environment(
-        loader=FileSystemLoader(ROOT / "meshview" / "templates"),
+        loader=FileSystemLoader([templates / "modern", templates]),
         autoescape=select_autoescape(),
     )
     env.globals.update(
         ui_language=language,
         ui_translations=catalog,
         tr=lambda source: catalog.get(source, source),
+        map_tiles=map_tiles({}),
     )
     for name in env.list_templates():
         rendered = env.get_template(name).render()
@@ -132,7 +135,7 @@ async def test_language_api_merges_keys_and_invalidates_english_cache(tmp_path, 
 
 def test_legacy_translation_hooks_have_english_defaults():
     catalog = read_catalog("en")
-    for path in (ROOT / "meshview" / "templates").glob("*.html"):
+    for path in (ROOT / "meshview" / "templates").rglob("*.html"):
         section = {"map-view": "map"}.get(path.stem, path.stem)
         if section not in catalog:
             continue

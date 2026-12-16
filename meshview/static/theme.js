@@ -1,12 +1,13 @@
 /* Apply before paint; one preference shared by every Meshview page. */
 (() => {
     const root = document.documentElement;
+    const fixedTheme = root.dataset.fixedTheme;
     const key = 'meshview-theme';
     const system = matchMedia('(prefers-color-scheme: dark)');
     let preference = null;
     try { preference = localStorage.getItem(key); } catch {}
     if (!['light','dark'].includes(preference)) preference = null;
-    root.dataset.bsTheme = preference || (system.matches ? 'dark' : 'light');
+    root.dataset.bsTheme = fixedTheme || preference || (system.matches ? 'dark' : 'light');
 
     const colors = () => {
         const style = getComputedStyle(root);
@@ -21,7 +22,7 @@
     function chartOption(option) {
         const palette = colors();
         const text = new Set(['#333','#334155','#243247','#26364a','#e7eef7','#e2ece5','#e2eaf6']);
-        const muted = new Set(['#ccc','#64748b','#888','#9faea6','#8190a5','#a0aec2']);
+        const muted = new Set(['#ccc','#64748b','#566579','#888','#9faea6','#8190a5','#a0aec2','#a9b6c9']);
         const border = new Set(['#aaa','#c3cfdf','#34483c','#dce7df','#dce4ef','#34465f']);
         function visit(value, key) {
             if (Array.isArray(value)) return value.map(item => visit(item,key));
@@ -54,6 +55,8 @@
         }
         return chart;
     };
+    if (fixedTheme) return;
+
     function updateButton() {
         document.querySelectorAll('[data-theme-toggle]').forEach(button => {
             const dark = root.dataset.bsTheme === 'dark';
