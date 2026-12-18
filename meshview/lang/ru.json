@@ -912,6 +912,7 @@
     "With": "При",
     "Without": "Без",
     "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to": "Без фильтров подсчитывается вся сохранённая база. При фильтрах времени, канала или направления пропущенные настройки времени принимают значение",
+    "The first unfiltered request after five minutes starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds.": "Первый запрос без фильтров через пять минут запускает фоновое обновление. До успешного завершения обновления запросы получают предыдущие итоговые значения.",
     "Yes": "Да",
     "Zoom in": "Приблизить",
     "alone leaves": "сам по себе оставляет",

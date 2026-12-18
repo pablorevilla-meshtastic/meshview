@@ -912,6 +912,7 @@
     "With": "With",
     "Without": "Without",
     "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to": "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to",
+    "The first unfiltered request after five minutes starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds.": "The first unfiltered request after five minutes starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds.",
     "Yes": "Yes",
     "Zoom in": "Zoom in",
     "alone leaves": "alone leaves",

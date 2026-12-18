@@ -19,6 +19,12 @@ To choose a separate dark-mode color, set `brand` under `[theme_dark]`. See [sam
 
 Thanks to [@toowyred](https://github.com/toowyred) for the color customization in [PR #213](https://github.com/pablorevilla-meshtastic/meshview/pull/213).
 
+**Faster packet totals**
+
+The map and statistics pages now reuse unfiltered packet and observation totals. After five minutes, the next request starts a background refresh. Visitors see the previous totals until the refresh succeeds. Filtered requests still query the database directly.
+
+Thanks to [@formiification](https://github.com/formiification) for [PR #211](https://github.com/pablorevilla-meshtastic/meshview/pull/211).
+
 ### Version 4.0.1 — December 2026
 
 Site owners can now choose one of three layouts for all visitors.
