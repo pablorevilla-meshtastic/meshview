@@ -244,6 +244,14 @@ body { min-height:100dvh; display:flex; flex-direction:column; }
     </style>
 {% include "theme-styles.html" %}
 {% if text_frontend %}<link rel="stylesheet" href="/static/text-frontend.css">{% endif %}
+{# theme_css is built by meshview/theme.py from validated hex colours only. #}
+{% if theme_css %}<style id="site-theme">
+{{ theme_css|safe }}
+{% if text_frontend %}
+[data-frontend="text"] body { background:var(--mesh-page); color:var(--mesh-text); }
+[data-frontend="text"] .text-header { border-bottom:3px solid var(--mesh-brand); }
+{% endif %}
+</style>{% endif %}
 </head>
 
 <body class="{% block body_class %}{% endblock %}">

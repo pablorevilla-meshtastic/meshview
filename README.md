@@ -21,6 +21,17 @@ frontend = classic
 
 Use `frontend = text` for Text or `frontend = modern` to switch back. The fullscreen kiosk map always uses Modern.
 
+**Site colors**
+
+Modern and Text share one color setting. Add this section to `config.ini` and restart the web server.
+
+```ini
+[theme]
+brand = #c5410d
+```
+
+Meshview derives light and dark palettes from this color. Modern uses it for the header and buttons. Text uses it for the line below the navigation. Both layouts adjust links and page backgrounds. Classic keeps its original colors. See [sample.config.ini](sample.config.ini) for individual color overrides.
+
 **Other improvements**
 
 - Choose among overlapping nodes on the map and configure the map tile provider.

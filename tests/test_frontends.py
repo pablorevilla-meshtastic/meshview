@@ -106,3 +106,16 @@ async def test_custom_frontend(aiohttp_client, monkeypatch, tmp_path):
         response = await client.get(path)
         assert response.status == 200
         assert 'class="mesh-header"' in await response.text()
+
+
+@pytest.mark.parametrize("frontend", ["modern", "text", "classic"])
+def test_site_colors(monkeypatch, frontend):
+    css = meshview_web.theme.theme_css({"brand": "#c5410d"}, {"brand": "#993300"})
+    monkeypatch.setitem(meshview_web.env.globals, "theme_css", css)
+    html = (
+        meshview_web.FRONTENDS[frontend]
+        .get_template("index.html")
+        .render(site={}, text_frontend=frontend == "text", page_path="/")
+    )
+    assert (css in html) == (frontend != "classic")
+    assert ("text-frontend.css" in html) == (frontend == "text")
