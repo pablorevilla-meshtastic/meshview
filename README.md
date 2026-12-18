@@ -4,6 +4,21 @@
 
 The project serves as a real-time monitoring and diagnostic tool for the Meshtastic mesh network. It provides detailed insights into network activity, including message traffic, node positions, and telemetry data.
 
+### Version 4.0.2 — Unreleased
+
+Modern and Text share one color setting. Add this section to `config.ini` and restart the web server.
+
+```ini
+[theme]
+brand = #c5410d
+```
+
+Meshview derives light and dark palettes from this color. Modern uses it for the header and buttons. Text uses it for the line below the navigation. Both layouts adjust links and page backgrounds. Classic keeps its original colors. Omit the setting to keep the default colors.
+
+To choose a separate dark-mode color, set `brand` under `[theme_dark]`. See [sample.config.ini](sample.config.ini) for individual color overrides.
+
+Thanks to [@toowyred](https://github.com/toowyred) for the color customization in [PR #213](https://github.com/pablorevilla-meshtastic/meshview/pull/213).
+
 ### Version 4.0.1 — December 2026
 
 Site owners can now choose one of three layouts for all visitors.
@@ -20,17 +35,6 @@ frontend = classic
 ```
 
 Use `frontend = text` for Text or `frontend = modern` to switch back. The fullscreen kiosk map always uses Modern.
-
-**Site colors**
-
-Modern and Text share one color setting. Add this section to `config.ini` and restart the web server.
-
-```ini
-[theme]
-brand = #c5410d
-```
-
-Meshview derives light and dark palettes from this color. Modern uses it for the header and buttons. Text uses it for the line below the navigation. Both layouts adjust links and page backgrounds. Classic keeps its original colors. See [sample.config.ini](sample.config.ini) for individual color overrides.
 
 **Other improvements**
 
