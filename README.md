@@ -21,7 +21,7 @@ Thanks to [@toowyred](https://github.com/toowyred) for the color customization i
 
 **Faster packet totals**
 
-The map and statistics pages now reuse unfiltered packet and observation totals. After five minutes, the next request starts a background refresh. Visitors see the previous totals until the refresh succeeds. Filtered requests still query the database directly.
+The map and statistics pages now reuse unfiltered packet and observation totals. The server starts counting in the background at startup. After the cache expires (five minutes by default), the next request starts a refresh. Set `stats_cache_seconds` under `[server]` to change the interval. Visitors see the previous totals until the refresh succeeds. After a failure, the server waits 60 seconds before allowing another attempt. It logs one warning when serving totals at least twice the configured interval old. Filtered requests still query the database directly.
 
 Thanks to [@formiification](https://github.com/formiification) for [PR #211](https://github.com/pablorevilla-meshtastic/meshview/pull/211).
 
@@ -365,6 +365,9 @@ bind = *
 
 # Port to run the web server on.
 port = 8081
+
+# Lifetime of unfiltered packet totals in seconds (positive integer).
+stats_cache_seconds = 300
 
 # PEM file containing the TLS certificate and private key (blank disables HTTPS).
 tls_cert =

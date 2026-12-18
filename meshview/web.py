@@ -645,6 +645,7 @@ async def run_server():
         protocol = "https" if ssl_context else "http"
         site = web.TCPSite(runner, host, port, ssl_context=ssl_context)
         await site.start()
+        api.STATS_TOTALS.start_refresh()
         # Display localhost instead of wildcard addresses for usability
         display_host = "localhost" if host in ("0.0.0.0", "*", "::") else host
         logger.info(f"Web server started at {protocol}://{display_host}:{port}")

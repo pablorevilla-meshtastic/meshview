@@ -15,7 +15,7 @@ from sqlalchemy import func, or_, select
 from meshtastic.protobuf.portnums_pb2 import PortNum
 from meshview import database, decode_payload, store, traceroute
 from meshview.__version__ import __version__, _git_revision_short, get_version_info
-from meshview.config import CONFIG, map_tiles
+from meshview.config import CONFIG, map_tiles, stats_cache_seconds
 from meshview.i18n import load_catalogs
 from meshview.models import DailySnapshot, Node
 from meshview.models import Packet as PacketModel
@@ -639,16 +639,33 @@ class TotalsCache:
         self.value = None
         self.updated = 0.0
         self.task = None
+        self.retry_at = 0.0
+        self.warned = False
 
     async def get(self):
+        now = time.monotonic()
         if self.value is None:
-            await asyncio.shield(self._refresh_once())
-        elif time.monotonic() - self.updated > self.ttl_seconds:
-            self._refresh_once()
+            if now >= self.retry_at:
+                await asyncio.shield(self.start_refresh())
+            if self.value is None:
+                delay = max(1, math.ceil(self.retry_at - time.monotonic()))
+                raise web.HTTPServiceUnavailable(
+                    headers={"Retry-After": str(delay)},
+                    text=json.dumps({"error": "Packet totals temporarily unavailable"}),
+                    content_type="application/json",
+                )
+        elif now - self.updated >= self.ttl_seconds:
+            if not self.warned and now - self.updated >= 2 * self.ttl_seconds:
+                logger.warning(
+                    "Serving packet totals that are %.0f seconds old", now - self.updated
+                )
+                self.warned = True
+            if now >= self.retry_at:
+                self.start_refresh()
         return self.value
 
-    def _refresh_once(self):
-        # One count at a time, however many requests arrive while it runs.
+    def start_refresh(self):
+        # Startup and concurrent visitors share one database count.
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self._refresh())
         return self.task
@@ -658,15 +675,16 @@ class TotalsCache:
             total_packets = await store.get_total_packet_count()
             total_seen = await store.get_total_packet_seen_count()
         except Exception:
-            if self.value is None:
-                raise
-            logger.exception("Refreshing packet totals failed; serving the previous ones")
+            self.retry_at = time.monotonic() + 60
+            logger.exception("Refreshing packet totals failed. Waiting 60 seconds before retrying.")
             return
         self.value = {"total_packets": total_packets, "total_seen": total_seen}
         self.updated = time.monotonic()
+        self.retry_at = 0.0
+        self.warned = False
 
 
-STATS_TOTALS = TotalsCache(ttl_seconds=300)
+STATS_TOTALS = TotalsCache(ttl_seconds=stats_cache_seconds(CONFIG.get("server", {})))
 
 
 @routes.get("/api/stats/count")

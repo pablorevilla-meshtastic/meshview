@@ -912,7 +912,7 @@
     "With": "With",
     "Without": "Without",
     "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to": "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to",
-    "The first unfiltered request after five minutes starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds.": "The first unfiltered request after five minutes starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds.",
+    "The first unfiltered request after cache expiry (five minutes by default) starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds. If the initial count fails, the endpoint returns HTTP 503 with a Retry-After header until another attempt is allowed.": "The first unfiltered request after cache expiry (five minutes by default) starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds. If the initial count fails, the endpoint returns HTTP 503 with a Retry-After header until another attempt is allowed.",
     "Yes": "Yes",
     "Zoom in": "Zoom in",
     "alone leaves": "alone leaves",

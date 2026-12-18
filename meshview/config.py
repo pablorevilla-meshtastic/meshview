@@ -48,6 +48,18 @@ DEFAULT_TILE_ATTRIBUTION = (
 DEFAULT_TILE_MAX_ZOOM = 19
 
 
+def stats_cache_seconds(server: Mapping[str, str]) -> int:
+    """Read the lifetime of unfiltered packet totals in seconds."""
+    try:
+        seconds = int(server.get("stats_cache_seconds", "300"))
+        if seconds > 0:
+            return seconds
+    except ValueError:
+        pass
+    logger.warning("Expected a positive integer for [server] stats_cache_seconds. Using 300.")
+    return 300
+
+
 def site_frontend(site: Mapping[str, str], available: Collection[str]) -> str:
     """Read the site owner's frontend preference."""
     frontend = site.get("frontend", "modern").strip().lower()

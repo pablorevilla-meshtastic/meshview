@@ -920,7 +920,7 @@
     "With": "Con",
     "Without": "Sin",
     "Without filters, counts cover the whole retained database. With time, channel, or direction filters, omitted time settings default to": "Sin filtros, los recuentos cubren toda la base de datos conservada. Con filtros de tiempo, canal o dirección, los tiempos omitidos usan por defecto",
-    "The first unfiltered request after five minutes starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds.": "La primera solicitud sin filtros después de cinco minutos inicia una actualización en segundo plano. Las solicitudes siguen recibiendo los totales anteriores hasta que la actualización se completa correctamente.",
+    "The first unfiltered request after cache expiry (five minutes by default) starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds. If the initial count fails, the endpoint returns HTTP 503 with a Retry-After header until another attempt is allowed.": "La primera solicitud sin filtros tras expirar la caché (cinco minutos por defecto) inicia una actualización en segundo plano. Las solicitudes siguen recibiendo los totales anteriores hasta que la actualización se completa correctamente. Si falla el recuento inicial, el servidor devuelve HTTP 503 con la cabecera Retry-After hasta que se permita otro intento.",
     "Yes": "Sí",
     "Zoom in": "Acercar",
     "alone leaves": "por sí solo deja",

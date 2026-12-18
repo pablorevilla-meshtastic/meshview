@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from meshview import database, store
+from meshview import config, database, store
 from meshview.models import Base, Packet, PacketSeen
 from meshview.web_api import api
 
@@ -117,3 +117,49 @@ async def test_cancelled_request_does_not_cancel_shared_count(sessions, monkeypa
     with pytest.raises(asyncio.CancelledError):
         await first
     assert await second == {"total_packets": 1, "total_seen": 1}
+
+
+@pytest.mark.parametrize("value, expected", [("15", 15), ("0", 300), ("-1", 300), ("bad", 300)])
+def test_cache_interval(value, expected):
+    assert config.stats_cache_seconds({"stats_cache_seconds": value}) == expected
+    assert config.stats_cache_seconds({}) == 300
+
+
+@pytest.mark.asyncio
+async def test_startup_failure_and_retry(sessions, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    cache = api.STATS_TOTALS
+    packets = AsyncMock(side_effect=[RuntimeError("offline"), 1])
+    monkeypatch.setattr(store, "get_total_packet_count", packets)
+    await cache.start_refresh()
+    for _ in range(10):
+        with pytest.raises(api.web.HTTPServiceUnavailable) as error:
+            await count()
+        assert 1 <= int(error.value.headers["Retry-After"]) <= 60
+    assert packets.await_count == 1
+    cache.retry_at -= 61
+    assert await count() == {"total_packets": 1, "total_seen": 1}
+    assert packets.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_stale_warning_and_refresh_backoff(sessions, monkeypatch, caplog):
+    from unittest.mock import AsyncMock
+
+    cache = api.STATS_TOTALS
+    original = await count()
+    await add_packet(sessions, 2)
+    packets = AsyncMock(side_effect=[RuntimeError("offline"), 2])
+    monkeypatch.setattr(store, "get_total_packet_count", packets)
+    cache.updated -= 601
+    for _ in range(10):
+        assert await count() == original
+        await cache.task
+    assert packets.await_count == 1
+    assert caplog.text.count("Serving packet totals") == 1
+    cache.retry_at -= 61
+    assert await count() == original
+    await cache.task
+    assert await count() == {"total_packets": 2, "total_seen": 2}
+    assert not cache.warned

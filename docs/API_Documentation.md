@@ -329,7 +329,7 @@ or direction filters, omitted time settings default to `period_type=day&length=1
 `total_seen` counts observation rows for packets matching the packet import-time
 window, not distinct gateways. Channel matching is case-insensitive.
 
-The first unfiltered request after five minutes starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds.
+The first unfiltered request after cache expiry (five minutes by default) starts a background refresh. Requests keep receiving the previous totals until the refresh succeeds. If the initial count fails, the endpoint returns HTTP 503 with a Retry-After header until another attempt is allowed.
 
 `packet_id` applies only to `total_seen` and overrides its other filters: it counts
 all observations of that database packet ID. It does not narrow `total_packets`.
