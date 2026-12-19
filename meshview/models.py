@@ -66,6 +66,7 @@ class Packet(Base):
             "portnum",
             desc("import_time_us"),
         ),
+        Index("idx_packet_channel_time_us", "channel", desc("import_time_us")),
     )
 
 
