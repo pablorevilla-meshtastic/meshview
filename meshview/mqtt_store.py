@@ -5,6 +5,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +14,7 @@ from meshtastic.protobuf.config_pb2 import Config
 from meshtastic.protobuf.mesh_pb2 import HardwareModel
 from meshtastic.protobuf.portnums_pb2 import PortNum
 from meshview import decode_payload, mqtt_database
+from meshview.db_compat import MYSQL_DIALECTS
 from meshview.models import DailySnapshot, Node, Packet, PacketSeen, Traceroute
 
 logger = logging.getLogger(__name__)
@@ -179,6 +181,14 @@ async def capture_daily_snapshot() -> None:
                 .values(**values)
                 .on_conflict_do_update(index_elements=["snapshot_date"], set_=values)
             )
+        elif dialect in MYSQL_DIALECTS:
+            stmt = (
+                mysql_insert(DailySnapshot)
+                .values(**values)
+                .on_duplicate_key_update(
+                    {key: value for key, value in values.items() if key != "snapshot_date"}
+                )
+            )
 
         if stmt is not None:
             await session.execute(stmt)
@@ -309,6 +319,10 @@ async def process_envelope(topic, env):
                     .values(**packet_values)
                     .on_conflict_do_nothing(index_elements=["id"])
                 )
+            elif dialect in MYSQL_DIALECTS:
+                stmt = mysql_insert(Packet).values(**packet_values)
+                # MySQL has no DO NOTHING; updating the key to itself is the no-op form.
+                stmt = stmt.on_duplicate_key_update(id=stmt.inserted.id)
 
             if stmt is not None:
                 await session.execute(stmt)
@@ -365,6 +379,9 @@ async def process_envelope(topic, env):
                 .values(**seen_values)
                 .on_conflict_do_nothing(index_elements=["packet_id", "node_id", "rx_time"])
             )
+        elif dialect in MYSQL_DIALECTS:
+            seen_stmt = mysql_insert(PacketSeen).values(**seen_values)
+            seen_stmt = seen_stmt.on_duplicate_key_update(packet_id=seen_stmt.inserted.packet_id)
 
         if seen_stmt is not None:
             await session.execute(seen_stmt)

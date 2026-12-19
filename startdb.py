@@ -6,7 +6,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from sqlalchemy import delete
+from sqlalchemy import delete, exists
 from sqlalchemy.engine.url import make_url
 
 from meshview import migrations, models, mqtt_database, mqtt_reader, mqtt_store
@@ -264,14 +264,8 @@ async def daily_cleanup_at(
                 cleanup_logger.info("Ingestion paused for cleanup.")
 
                 async with mqtt_database.async_session() as session:
-                    # -------------------------
-                    # Packet
-                    # -------------------------
-                    result = await session.execute(
-                        delete(models.Packet).where(models.Packet.import_time_us < cutoff_us)
-                    )
-                    rows_deleted["packet"] = _rowcount(result.rowcount)
-                    cleanup_logger.info(f"Deleted {result.rowcount} rows from Packet")
+                    # Rows that point at a packet go first, so the packet delete does not
+                    # trip the foreign keys on databases that enforce them.
 
                     # -------------------------
                     # PacketSeen
@@ -294,6 +288,24 @@ async def daily_cleanup_at(
                     )
                     rows_deleted["traceroute"] = _rowcount(result.rowcount)
                     cleanup_logger.info(f"Deleted {result.rowcount} rows from Traceroute")
+
+                    # -------------------------
+                    # Packet
+                    # -------------------------
+                    packet_delete = delete(models.Packet).where(
+                        models.Packet.import_time_us < cutoff_us
+                    )
+                    if mqtt_database.engine.dialect.name != "sqlite":
+                        # MySQL and PostgreSQL enforce the foreign keys: an old packet that
+                        # was seen again or traced after the cutoff stays until those rows
+                        # age out too.
+                        packet_delete = packet_delete.where(
+                            ~exists().where(models.PacketSeen.packet_id == models.Packet.id),
+                            ~exists().where(models.Traceroute.packet_id == models.Packet.id),
+                        )
+                    result = await session.execute(packet_delete)
+                    rows_deleted["packet"] = _rowcount(result.rowcount)
+                    cleanup_logger.info(f"Deleted {result.rowcount} rows from Packet")
 
                     # -------------------------
                     # Node

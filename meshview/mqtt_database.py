@@ -3,6 +3,7 @@ from sqlalchemy.engine.url import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from meshview import models
+from meshview.db_compat import is_mysql, mysql_engine_options
 
 
 def init_database(database_connection_string):
@@ -13,6 +14,8 @@ def init_database(database_connection_string):
 
     if url.drivername.startswith("sqlite"):
         kwargs["connect_args"] = {"timeout": 900}  # seconds
+    elif is_mysql(url):
+        kwargs.update(mysql_engine_options())
 
     engine = create_async_engine(url, **kwargs)
 

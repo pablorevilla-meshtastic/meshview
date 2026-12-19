@@ -6,6 +6,7 @@ from sqlalchemy.orm import lazyload
 
 from meshtastic.protobuf.portnums_pb2 import PortNum
 from meshview import database, models
+from meshview.db_compat import MYSQL_DIALECTS
 from meshview.models import Node, Packet, PacketSeen, Traceroute
 
 logger = logging.getLogger(__name__)
@@ -497,6 +498,13 @@ async def get_packet_stats(
             period_expr = func.to_char(
                 func.to_timestamp(Packet.import_time_us / 1_000_000.0),
                 time_format_pg,
+            )
+        elif dialect in MYSQL_DIALECTS:
+            # DATE_FORMAT takes the same specifiers as SQLite's strftime here; the session
+            # time zone is UTC (see db_compat.mysql_engine_options).
+            period_expr = func.date_format(
+                func.from_unixtime(Packet.import_time_us / 1_000_000),
+                time_format_sqlite,
             )
         else:
             period_expr = func.strftime(

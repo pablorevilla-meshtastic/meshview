@@ -8,6 +8,9 @@ aiohttp-sse
 aiodns~=3.2.0
 aiomqtt~=2.3.0
 asyncpg~=0.30.0
+aiomysql~=0.3.2
+# aiomysql 0.3.2 breaks on bytes parameters with PyMySQL 1.2+ (escape_bytes_prefixed removed)
+PyMySQL>=1.1,<1.2
 aiosqlite~=0.21.0
 
 # Database + ORM
