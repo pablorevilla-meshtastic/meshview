@@ -219,6 +219,9 @@ Notes
   displayed payload text (including redaction placeholders) after the database limit is applied, so fewer than `limit` results
   may be returned. For other requests, it searches stored payload bytes cast to text;
   this is not a general search over decoded protobuf fields.
+- Without `portnum=1`, `contains` searches at most the 24 hours before `before` (or
+  before now), because the search cannot use an index. Pass an earlier `before` to
+  search older packets.
 - Invalid `limit` falls back to 50. Invalid `since`, `portnum`, and node filters are
   logged and ignored. Invalid `before` values and single-packet IDs return HTTP 400; handler failures
   return HTTP 500 with `{"error":"Failed to fetch packets"}`.
