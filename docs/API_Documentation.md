@@ -219,6 +219,9 @@ Notes
   displayed payload text (including redaction placeholders) after the database limit is applied, so fewer than `limit` results
   may be returned. For other requests, it searches stored payload bytes cast to text;
   this is not a general search over decoded protobuf fields.
+- Without `portnum=1`, `contains` searches at most the 24 hours before `before` (or
+  before now), because the search cannot use an index. Pass an earlier `before` to
+  search older packets.
 - Invalid `limit` falls back to 50. Invalid `since`, `portnum`, and node filters are
   logged and ignored. Invalid `before` values and single-packet IDs return HTTP 400; handler failures
   return HTTP 500 with `{"error":"Failed to fetch packets"}`.
@@ -466,11 +469,10 @@ LongFast = #4363d8
 LocalChat = #18aa18
 ```
 
-No query parameters are supported. Only the `site`, MQTT server/topics, and cleanup
-fields shown here are exposed; credentials and the database connection string are not
-returned. Feature flags and cleanup booleans are lowercase strings (`"true"` /
-`"false"`), not JSON booleans. Cleanup scheduling values are strings; map bounds are
-numbers and refresh intervals are integers. The removed `starting` option is not
+No query parameters are supported. Only the `site` fields shown here are exposed; the
+MQTT broker, cleanup schedule, credentials and the database connection string are not
+returned. Feature flags are lowercase strings (`"true"` / `"false"`), not JSON
+booleans; map bounds are numbers and refresh intervals are integers. The removed `starting` option is not
 returned: `/` always serves the dashboard. `site.api` controls visibility of the API
 documentation link in the navigation bar, defaults to `"true"`, and can be disabled
 with `api = False` in `[site]`. This setting does not disable documentation or API
@@ -525,17 +527,6 @@ Response Example
     "weekly_net_message": "Weekly Mesh check-in message.",
     "net_tag": "#BayMeshNet",
     "version": "3.0.0"
-  },
-  "mqtt": {
-    "server": "mqtt.example.com",
-    "topics": ["msh/region/#"]
-  },
-  "cleanup": {
-    "enabled": "false",
-    "days_to_keep": "14",
-    "hour": "2",
-    "minute": "0",
-    "vacuum": "false"
   }
 }
 ```
@@ -673,7 +664,9 @@ HTTP 500; this handler does not implement a separate HTTP 400 validation branch.
 ## 10. Health API
 
 ### GET `/health`
-Returns service health and database status.
+Returns service health and database status. Server file paths are not reported: a
+backup is named by its file name only, and unreadable status files or failed backups
+only report that they failed (details go to the server log).
 
 Response Example
 ```json
@@ -688,7 +681,6 @@ Response Example
     "scheduled_time": "02:00",
     "vacuum": false,
     "status": "ok",
-    "status_file": "dbcleanup.status.json",
     "last_run": {
       "status": "ok",
       "started_at": "2026-06-04T09:00:00+00:00",
@@ -708,17 +700,13 @@ Response Example
   },
   "backup": {
     "enabled": true,
-    "backup_dir": "./backups",
     "scheduled_time": "02:00",
     "status": "ok",
-    "status_file": "dbbackup.status.json",
     "last_run": {
       "status": "ok",
       "started_at": "2026-06-04T09:00:00+00:00",
       "completed_at": "2026-06-04T09:00:02+00:00",
-      "backup_dir": "./backups",
-      "database_path": "packets.db",
-      "backup_file": "backups/packets_backup_20260604_090000.db.gz",
+      "backup_file": "packets_backup_20260604_090000.db.gz",
       "original_size_bytes": 12939444,
       "compressed_size_bytes": 4211560,
       "compression_percent": 67.5,

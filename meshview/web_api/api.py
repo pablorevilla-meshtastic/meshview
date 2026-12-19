@@ -56,11 +56,6 @@ def _config_int(section: str, key: str, default: int = 0) -> int:
         return default
 
 
-def _config_str(section: str, key: str, default: str = "") -> str:
-    value = CONFIG.get(section, {}).get(key, default)
-    return str(value) if value is not None else default
-
-
 def _cleanup_status_file() -> str:
     cleanup_logfile = CONFIG.get("logging", {}).get("db_cleanup_logfile", "dbcleanup.log")
     path_without_extension, _ = os.path.splitext(cleanup_logfile)
@@ -86,17 +81,18 @@ def _get_cleanup_health() -> dict:
     if cleanup_health["enabled"]:
         cleanup_health["status"] = "unknown"
 
+    # /health is public: report the state, never where files live on the server.
     status_file = _cleanup_status_file()
-    cleanup_health["status_file"] = status_file
     if not os.path.exists(status_file):
         return cleanup_health
 
     try:
         with open(status_file, encoding="utf-8") as f:
             last_run = json.load(f)
-    except Exception as e:
+    except Exception:
+        logger.warning("Unable to read cleanup status file %s", status_file, exc_info=True)
         cleanup_health["status"] = "error"
-        cleanup_health["error"] = f"Unable to read cleanup status: {e}"
+        cleanup_health["error"] = "Unable to read cleanup status"
         return cleanup_health
 
     cleanup_health["status"] = last_run.get("status", cleanup_health["status"])
@@ -109,7 +105,6 @@ def _get_backup_health() -> dict:
     backup_minute = _config_int("cleanup", "backup_minute", _config_int("cleanup", "minute", 0))
     backup_health = {
         "enabled": _config_bool("cleanup", "backup_enabled", False),
-        "backup_dir": _config_str("cleanup", "backup_dir", "./backups"),
         "scheduled_time": f"{backup_hour:02d}:{backup_minute:02d}",
         "status": "disabled",
     }
@@ -118,17 +113,26 @@ def _get_backup_health() -> dict:
         backup_health["status"] = "unknown"
 
     status_file = _backup_status_file()
-    backup_health["status_file"] = status_file
     if not os.path.exists(status_file):
         return backup_health
 
     try:
         with open(status_file, encoding="utf-8") as f:
             last_run = json.load(f)
-    except Exception as e:
+    except Exception:
+        logger.warning("Unable to read backup status file %s", status_file, exc_info=True)
         backup_health["status"] = "error"
-        backup_health["error"] = f"Unable to read backup status: {e}"
+        backup_health["error"] = "Unable to read backup status"
         return backup_health
+
+    # The status file records server paths; keep only the backup's file name.
+    for key in ("backup_dir", "database_path"):
+        last_run.pop(key, None)
+    if last_run.get("backup_file"):
+        last_run["backup_file"] = os.path.basename(last_run["backup_file"])
+    # A failed backup's error text can quote a path too.
+    if last_run.get("error"):
+        last_run["error"] = "Backup failed"
 
     backup_health["status"] = last_run.get("status", backup_health["status"])
     backup_health["last_run"] = last_run
@@ -971,40 +975,9 @@ async def api_config(request):
             "version": str(__version__),
         }
 
-        # ------------------ MQTT ------------------
-        mqtt = CONFIG.get("mqtt", {})
-        topics_raw = get(mqtt, "topics", [])
-
-        if isinstance(topics_raw, str):
-            try:
-                topics = json.loads(topics_raw)
-            except Exception:
-                topics = [topics_raw]
-        elif isinstance(topics_raw, list):
-            topics = topics_raw
-        else:
-            topics = []
-
-        safe_mqtt = {
-            "server": get_str(mqtt, "server", ""),
-            "topics": topics,
-        }
-
-        # ------------------ CLEANUP ------------------
-        cleanup = CONFIG.get("cleanup", {})
-        safe_cleanup = {
-            "enabled": get_bool(cleanup, "enabled", False),
-            "days_to_keep": get_str(cleanup, "days_to_keep", "14"),
-            "hour": get_str(cleanup, "hour", "2"),
-            "minute": get_str(cleanup, "minute", "0"),
-            "vacuum": get_bool(cleanup, "vacuum", False),
-        }
-
-        safe_config = {
-            "site": safe_site,
-            "mqtt": safe_mqtt,
-            "cleanup": safe_cleanup,
-        }
+        # Only what the pages use. The MQTT broker and the cleanup schedule describe the
+        # server's infrastructure, not the site, so they are not published.
+        safe_config = {"site": safe_site}
 
         return web.json_response(safe_config)
     except Exception as e:

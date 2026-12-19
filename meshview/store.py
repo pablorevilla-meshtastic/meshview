@@ -12,6 +12,12 @@ logger = logging.getLogger(__name__)
 
 BROADCAST_NODE_ID = 0xFFFFFFFF
 
+# A payload substring search cannot use an index: every packet in the time range is cast to
+# text and compared. It looks at most this far back from `before` (or from now), so a
+# substring that matches nothing cannot scan the whole table. Older packets are reached by
+# paging with `before`.
+CONTAINS_WINDOW_US = 24 * 3600 * 1_000_000
+
 
 async def get_node(node_id):
     async with database.async_session() as session:
@@ -78,6 +84,14 @@ async def get_packets(
 
         # Case-insensitive substring search on payload (BLOB → TEXT)
         if contains:
+            newest_us = (
+                before
+                if before is not None
+                else int(datetime.now(timezone.utc).timestamp() * 1_000_000)  # noqa: UP017
+            )
+            window_start_us = newest_us - CONTAINS_WINDOW_US
+            if after is None or after < window_start_us:
+                conditions.append(models.Packet.import_time_us > window_start_us)
             contains_lower = f"%{contains.lower()}%"
             payload_text = cast(models.Packet.payload, Text)
             conditions.append(func.lower(payload_text).like(contains_lower))
