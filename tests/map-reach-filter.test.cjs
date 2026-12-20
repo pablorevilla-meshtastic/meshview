@@ -5,7 +5,8 @@ const vm = require('node:vm');
 const path = require('node:path');
 const template = fs.readFileSync(path.join(__dirname, '../meshview/templates/modern/map-view.html'), 'utf8');
 const functions = ['isNodeVisibleForPackets','isPacketReachVisible','clearPacketSeenHighlights',
-    'schedulePacketSeenNodes','showPacketSeenNodes','updateNodeVisibility'].map(name => {
+    'schedulePacketSeenNodes','showPacketSeenNodes','lastSeenFilterHours','nodePassesFilters',
+    'setNodeMarkerVisible','updateNodeVisibility','markNodeHeard'].map(name => {
     const match = template.match(new RegExp(`(?:async )?function ${name}\\([^]*?\\n}`));
     assert.ok(match, name);
     return match[0];
@@ -16,14 +17,16 @@ function setup(fetchResponse) {
         2:{getLatLng:()=>({lat:38,lng:-123})},3:{getLatLng:()=>({lat:39,lng:-124})}};
     const visible = new Set([markers[1], markers[2]]);
     const filters = {'filter-channel-A':{checked:true},'filter-channel-B':{checked:false},
-        'filter-routers-only':{checked:false},'filter-mqtt-only':{checked:false}};
+        'filter-routers-only':{checked:false},'filter-mqtt-only':{checked:false},
+        'filter-last-seen':{value:'0',active:false,closest(){const f=this;return {classList:{toggle(_,on){f.active=on;}}};}}};
     const nodeLayer = {hasLayer:marker=>visible.has(marker),addLayer:marker=>visible.add(marker),removeLayer:marker=>visible.delete(marker)};
     const reach = {layers:[],clearLayers(){this.layers=[];},removeLayer(layer){this.layers=this.layers.filter(item=>item!==layer);}};
     const timers = [];
     let calls = 0;
-    const nodes = [{key:1,lat:37,long:-122,channel:'A',isRouter:true},
-        {key:2,lat:38,long:-123,channel:'A',isRouter:false},
-        {key:3,lat:39,long:-124,channel:'B',isRouter:true}];
+    const minutesAgoUs = minutes => (Date.now() - minutes * 60000) * 1000;
+    const nodes = [{key:1,lat:37,long:-122,channel:'A',isRouter:true,last_seen_us:minutesAgoUs(0)},
+        {key:2,lat:38,long:-123,channel:'A',isRouter:false,last_seen_us:minutesAgoUs(120)},
+        {key:3,lat:39,long:-124,channel:'B',isRouter:true,last_seen_us:minutesAgoUs(30)}];
     function item(points, options) {return {points,options,addTo(layer){layer.layers.push(this);return this;},
         getElement:()=>({getTotalLength:()=>100,style:{setProperty(){}}})};}
     const context = vm.createContext({
@@ -92,4 +95,29 @@ test('router-only filtering also clears existing reach and excludes clients',asy
     state.context.updateNodeVisibility();
     await state.context.showPacketSeenNodes(packet);
     assert.equal(state.reach.layers.length,0);
+});
+
+test('the last-seen filter hides nodes not heard within the chosen hours',()=>{
+    const state=setup();
+    state.filters['filter-last-seen'].value='1';
+    state.context.updateNodeVisibility();
+    assert.ok(state.visible.has(state.markers[1]));
+    assert.ok(!state.visible.has(state.markers[2])); // last heard two hours ago
+    assert.ok(state.filters['filter-last-seen'].active);
+    state.filters['filter-last-seen'].value='0';
+    state.context.updateNodeVisibility();
+    assert.ok(state.visible.has(state.markers[2]));
+    assert.ok(!state.filters['filter-last-seen'].active);
+});
+
+test('a node heard live rejoins a time-filtered map',()=>{
+    const state=setup();
+    state.filters['filter-last-seen'].value='1';
+    state.context.updateNodeVisibility();
+    const node=state.context.nodeMap.get(2);
+    state.context.markNodeHeard(node,{import_time_us:Date.now()*1000});
+    assert.ok(state.visible.has(state.markers[2]));
+    // Other filters still apply: channel B stays hidden even when heard.
+    state.context.markNodeHeard(state.context.nodeMap.get(3),{import_time_us:Date.now()*1000});
+    assert.ok(!state.visible.has(state.markers[3]));
 });
