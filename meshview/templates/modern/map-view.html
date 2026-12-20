@@ -162,6 +162,11 @@ if (new URLSearchParams(location.search).get('kiosk') === '1') {
 .mesh-map-tools button.is-copied .ti { color:#198754; }
 /* Icon buttons like the folded layer picker; the label stays for screen readers and the tooltip. */
 .mesh-map-tool-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* Last-seen choice inside a filter pill; tinted like a checked pill while it hides nodes. */
+.map-filter-select select { margin:0; padding:0; border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.map-filter-select select:focus-visible { outline:none; }
+.map-filter-select:has(select:focus-visible) { outline:2px solid var(--mesh-primary); outline-offset:2px; }
+.map-filter-select.is-active { background:var(--mesh-soft); border-color:var(--mesh-hover); }
 /* Reset sits at the end of the filter row. */
 .map-filter-reset { display:inline-flex; align-items:center; gap:6px; margin-left:auto; padding:6px 10px; border:0; border-radius:6px; background:transparent; color:var(--mesh-primary); font-size:12px; font-weight:500; white-space:nowrap; cursor:pointer; }
 .map-filter-reset:hover { background:var(--mesh-soft); }
@@ -397,6 +402,14 @@ a.mesh-inspector-packet:hover { background:var(--mesh-hover); }
     <div class="map-filter-group">
         <label class="map-filter"><input type="checkbox" class="filter-checkbox" id="filter-routers-only"> <span data-translate-lang="show_routers_only">Show Routers Only</span></label>
         <label class="map-filter"><input type="checkbox" class="filter-checkbox" id="filter-mqtt-only"> <span data-translate-lang="show_mqtt_only">Show MQTT Gateways Only</span></label>
+        <label class="map-filter map-filter-select"><span data-translate-lang="last_seen_filter">Seen:</span>
+            <select id="filter-last-seen">
+                <option value="1" data-translate-lang="last_seen_1h">Last hour</option>
+                <option value="6" data-translate-lang="last_seen_6h">Last 6 hours</option>
+                <option value="24" data-translate-lang="last_seen_24h">Last 24 hours</option>
+                <option value="0" data-translate-lang="last_seen_72h" selected>Last 3 days</option>
+            </select>
+        </label>
     </div>
     <div id="map-channel-filters" class="map-filter-group" role="group" aria-label="{{ tr("Channels") }}"></div>
     {% if not dashboard %}
@@ -724,6 +737,7 @@ async function fetchNewPackets(){
             lastImportTime = Math.max(lastImportTime || 0, Number(pkt.import_time_us) || 0);
             const marker = markerById[pkt.from_node_id];
             const nodeData = nodeMap.get(pkt.from_node_id);
+            if(nodeData) markNodeHeard(nodeData, pkt);
             if(marker && nodeData) blinkNode(marker, nodeData.long_name, pkt.portnum, pkt.payload);
             else addUnmappedPacket(pkt, nodeData);
             schedulePacketSeenNodes(pkt);
@@ -1583,6 +1597,12 @@ function createChannelFilters(){
     mqttOnly.addEventListener("change", saveFiltersToLocalStorage);
     mqttOnly.addEventListener("change", updateNodeVisibility);
 
+    const lastSeen = document.getElementById("filter-last-seen");
+    const savedHours = String(saved["lastSeenHours"] ?? "0");
+    lastSeen.value = [...lastSeen.options].some(o => o.value === savedHours) ? savedHours : "0";
+    lastSeen.addEventListener("change", saveFiltersToLocalStorage);
+    lastSeen.addEventListener("change", updateNodeVisibility);
+
     updateNodeVisibility();
 }
 
@@ -1593,37 +1613,58 @@ function saveFiltersToLocalStorage(){
     });
     state["routersOnly"] = document.getElementById("filter-routers-only").checked;
     state["mqttOnly"] = document.getElementById("filter-mqtt-only").checked;
+    state["lastSeenHours"] = Number(document.getElementById("filter-last-seen").value) || 0;
 
     localStorage.setItem("mapFilters", JSON.stringify(state));
 }
 
+// Hours a node may go unheard and stay on the map; 0 keeps every loaded node (the last 3 days).
+function lastSeenFilterHours(){
+    return Number(document.getElementById("filter-last-seen")?.value) || 0;
+}
+
+function nodePassesFilters(n){
+    const hours = lastSeenFilterHours();
+    return (!document.getElementById("filter-routers-only").checked || n.isRouter)
+        && (!document.getElementById("filter-mqtt-only").checked || n.is_mqtt_gateway)
+        && document.getElementById(`filter-channel-${n.channel}`)?.checked === true
+        && (!hours || (n.last_seen_us || 0) / 1000 >= Date.now() - hours * 3600000);
+}
+
+function setNodeMarkerVisible(n, visible){
+    const marker = markerById[n.key];
+    if(!marker) return;
+    if(visible){
+        nodeLayer.addLayer(marker);
+    } else if(nodeLayer.hasLayer(marker)) {
+        clearBlinkForMarker(marker);
+        nodeLayer.removeLayer(marker);
+    }
+}
+
 function updateNodeVisibility(){
     clearPacketSeenHighlights();
+    document.getElementById("filter-last-seen").closest(".map-filter")
+        .classList.toggle("is-active", lastSeenFilterHours() > 0);
     if(!map.hasLayer(nodeLayer)) return;
-
-    const routerOnly = document.getElementById("filter-routers-only").checked;
-    const mqttOnly = document.getElementById("filter-mqtt-only").checked;
-    const activeChannels = [...channelSet].filter(ch =>
-        document.getElementById(`filter-channel-${ch}`).checked
-    );
-
-    nodes.forEach(n=>{
-        const marker = markerById[n.key];
-        if(marker){
-            const visible =
-                (!routerOnly || n.isRouter) &&
-                (!mqttOnly || n.is_mqtt_gateway) &&
-                activeChannels.includes(n.channel);
-
-            if(visible){
-                nodeLayer.addLayer(marker);
-            } else {
-                clearBlinkForMarker(marker);
-                nodeLayer.removeLayer(marker);
-            }
-        }
-    });
+    nodes.forEach(n => setNodeMarkerVisible(n, nodePassesFilters(n)));
 }
+
+// A node heard just now counts as recently seen, so it joins a time-filtered map at once.
+function markNodeHeard(n, pkt){
+    const heardUs = Number(pkt.import_time_us) || Date.now() * 1000;
+    if(heardUs <= (n.last_seen_us || 0)) return;
+    n.last_seen_us = heardUs;
+    if(map.hasLayer(nodeLayer) && nodePassesFilters(n)) setNodeMarkerVisible(n, true);
+}
+
+// Drop nodes that age past the chosen window while the page stays open.
+setInterval(() => {
+    if(!lastSeenFilterHours() || !map.hasLayer(nodeLayer)) return;
+    nodes.forEach(n => {
+        if(!nodePassesFilters(n)) setNodeMarkerVisible(n, false);
+    });
+}, 60000);
 
 /* ======================================================
    SHARE / RESET
@@ -1656,6 +1697,7 @@ function shareCurrentView() {
 function resetFiltersToDefaults(){
     document.getElementById("filter-routers-only").checked = false;
     document.getElementById("filter-mqtt-only").checked = false;
+    document.getElementById("filter-last-seen").value = "0";
     channelSet.forEach(ch => {
         document.getElementById(`filter-channel-${ch}`).checked = true;
     });
